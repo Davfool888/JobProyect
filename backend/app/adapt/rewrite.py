@@ -59,19 +59,67 @@ def _tech_terms(text: str) -> set[str]:
     return found
 
 
+# Raices que suben de nivel a la persona: solo valen si ya estaban.
+_CLAIMS = ("lider", "dirig", "coordin", "supervis", "gerenc", "jefe",
+           "expert", "especialist", "senior", "certificad", "bilingu",
+           "avanzad", "dominio", "amplia", "solida", "extens", "exitos",
+           "increment", "aument", "redu", "logr", "duplic", "ahorr",
+           "manage", "lead", "led")
+
+
+def _loose(text: str) -> str:
+    from app.adapt.terms import flat
+
+    return " ".join(flat(text).replace(".", " ").split())
+
+
+def verify_claims(source: str, text: str,
+                  max_new: float = 0.45) -> tuple[bool, str]:
+    """El texto reescrito no dice nada que el original no diga."""
+    import re as _re
+
+    from app.adapt import terms
+
+    known = {n.rstrip(".,") for n in _numbers(source)}
+    for number in _numbers(text):
+        if number.rstrip(".,") not in known:
+            return False, f"metrica nueva: {number}"
+    new = _tech_terms(text) - _tech_terms(source)
+    # "Python" ya esta dicho si el original dice "Pandas".
+    have = terms.closure(terms.labels_in(source))
+    new = {t for t in new
+           if t not in {terms.key(label) for label in have}}
+    if new:
+        return False, f"tecnologia nueva: {sorted(new)[0]}"
+    extra = terms.labels_in(text) - have
+    if extra:
+        return False, f"habilidad nueva: {sorted(extra)[0]}"
+    src, out = _loose(source), _loose(text)
+    for root in _CLAIMS:
+        if _re.search(rf"\b{root}", out) and not _re.search(
+                rf"\b{root}", src):
+            return False, f"afirmacion nueva: {root}"
+    # Nombres propios (empresas, productos) a mitad de frase.
+    for name in _re.findall(
+            r"(?<=[a-záéíóúñ,;] )([A-ZÁÉÍÓÚÑ][\w&]+)", text):
+        if _loose(name) not in src:
+            return False, f"nombre nuevo: {name}"
+    roots = terms.stems(text)
+    if len(roots) >= 4 and len(
+            roots - terms.stems(source)) / len(roots) > max_new:
+        return False, "contenido que no esta en el original"
+    return True, ""
+
+
 def verify_rewrite(originals: list[str], rewritten: list[str]) -> tuple[bool, str]:
     """Todo numero y tech del rewrite existe en el original."""
     src_text = " ".join(originals)
     out_text = " ".join(rewritten)
     if not rewritten or len(rewritten) != len(originals):
         return False, "conteo distinto de bullets"
-    for number in _numbers(out_text):
-        if number not in _numbers(src_text):
-            return False, f"metrica nueva: {number}"
-    src_terms = _tech_terms(src_text)
-    for term in _tech_terms(out_text):
-        if term not in src_terms:
-            return False, f"tecnologia nueva: {term}"
+    ok, reason = verify_claims(src_text, out_text)
+    if not ok:
+        return False, reason
     if len(out_text) > len(src_text) * 2:
         return False, "texto mas del doble de largo"
     return True, ""

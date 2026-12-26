@@ -28,6 +28,7 @@ import {
 import { sourceName } from "../../services/offers";
 import { shortDate } from "../../utils/format";
 import { PdfViewer } from "../PdfViewer";
+import { CvReportView } from "./CvReportView";
 import { Match, Sheet } from "../ui";
 
 const STAGES = [
@@ -267,21 +268,24 @@ export function ApplicationPanel({
             <span className="spinner" /> Adaptando tu hoja de vida…
           </p>
         ) : app.cv.status === "done" ? (
-          <div className="row">
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={() => setViewing(true)}
-            >
-              <FileText /> Ver y descargar PDF
-            </button>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => void apply(rebuildCv(id))}
-              title="Úsalo si cambiaste tu perfil"
-            >
-              <RefreshCw /> Volver a generar
-            </button>
-          </div>
+          <>
+            <div className="row">
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => setViewing(true)}
+              >
+                <FileText /> Ver y descargar PDF
+              </button>
+              <button
+                className="btn btn-ghost btn-sm"
+                onClick={() => void apply(rebuildCv(id))}
+                title="Úsalo si cambiaste tu perfil"
+              >
+                <RefreshCw /> Volver a generar
+              </button>
+            </div>
+            {app.cv.report && <CvReportView report={app.cv.report} />}
+          </>
         ) : (
           <>
             {app.cv.message && <p className="step-error">{app.cv.message}</p>}

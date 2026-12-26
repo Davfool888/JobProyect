@@ -18,6 +18,7 @@ from functools import lru_cache
 import re
 
 from app.analysis import skills_canonical as canon
+from app.analysis.trades import TRADES
 
 WEIGHTS = {"cargo": 35, "habilidades": 40, "experiencia": 15, "ubicacion": 10}
 
@@ -59,7 +60,8 @@ _TRADE = {
                               "creditos", "libranza", "libranzas"],
     "Inventarios": ["inventario", "inventarios"],
     "Logística": ["logistica", "despachos"],
-    "Compras": ["compras", "gestion de compras", "proveedores"],
+    "Compras": ["compras", "gestion de compras",
+                "gestion de proveedores"],
     "Archivo y gestión documental": ["gestion documental", "archivo",
                                      "radicacion"],
     "Digitación": ["digitacion", "digitar"],
@@ -127,9 +129,11 @@ def _lexicon() -> tuple[re.Pattern, dict[str, str]]:
         if label in _SOFT or alias in _AMBIGUOUS or len(alias) < 2:
             continue
         terms[alias] = label
-    for label, aliases in _TRADE.items():
-        for alias in aliases:
-            terms.setdefault(canon.canonical_key(alias), label)
+    # Lo especifico (Photoshop) manda sobre lo general (Diseño gráfico).
+    for group in (TRADES, _TRADE):
+        for label, aliases in group.items():
+            for alias in aliases:
+                terms.setdefault(canon.canonical_key(alias), label)
     ordered = sorted(terms, key=len, reverse=True)
     pattern = re.compile(
         r"(?<![a-z0-9])(?:" + "|".join(re.escape(t) for t in ordered)

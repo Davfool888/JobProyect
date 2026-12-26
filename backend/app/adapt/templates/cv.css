@@ -43,9 +43,6 @@ html, body {
   font-style: italic;
   color: #111;
 }
-.missing-info {
-  font-style: italic;
-}
 
 /* Secciones con regla */
 section { margin-bottom: 10pt; }
@@ -56,6 +53,7 @@ section h2 {
   color: #111;
   border-bottom: 1pt solid #555;
   padding-bottom: 3pt;
+  break-after: avoid; /* un titulo nunca queda solo al pie de la hoja */
 }
 section p, .summary, .item-desc, .lang-line, .knowledge-text {
   text-align: justify;
@@ -63,6 +61,9 @@ section p, .summary, .item-desc, .lang-line, .knowledge-text {
   color: #111;
 }
 .summary { margin: 0; }
+section .item-title, section .item-dates, section .item-org {
+  text-align: left;
+}
 
 /* Bloques de entradas */
 .item { margin-bottom: 8pt; page-break-inside: avoid; }
@@ -103,12 +104,12 @@ section p, .summary, .item-desc, .lang-line, .knowledge-text {
 }
 
 /* Skills por categoria */
-.skills-category { margin-bottom: 4pt; }
-.skills-category p {
+.skills-list {
   margin: 0;
   font-size: 11pt;
   text-align: justify;
 }
+.skills-list + .skills-list { margin-top: 3pt; }
 
 /* Idiomas */
 .lang-line { margin: 1pt 0; font-size: 11pt; }

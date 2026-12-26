@@ -5,8 +5,7 @@ Verifica despues de generar, sin modificar datos:
   dentro de los topes del usuario.
 - No-invencion: cada skill/tecnologia/keyword del CV existe en el
   perfil real (normalizado). Lo que no esta, se reporta.
-- Personalizacion: cobertura de keywords de la oferta (presentes vs
-  faltantes-pero-reales; las que el candidato no tiene no se exigen).
+- Personalizacion: informe ATS (adapt/ats) sobre el texto del PDF.
 - ATS/paginas: texto extraible, 1 columna, paginas <= max_pages.
 - Densidad y fechas consistentes.
 
@@ -35,6 +34,11 @@ def _profile_terms(profile: dict) -> set[str]:
                 terms.add(key)
 
     profile = profile or {}
+    # Lo declarado, y lo mismo dicho como lo dice la oferta.
+    from app.adapt import matcher
+    from app.adapt import terms as wording
+
+    terms |= wording.allowed_forms(matcher.profile_skills(profile))
     add(profile.get("skills_technical"))
     add(profile.get("skills_soft"))
     add(profile.get("skills_groups"))
@@ -78,6 +82,8 @@ def _content_terms(content: dict) -> dict[str, list[str]]:
     add("skills", content.get("skills"))
     add("skills", content.get("skills_technical"))
     add("skills", (content.get("skills_groups") or {}))
+    for section in content.get("skills_sections") or []:
+        add("skills", section.get("items"))
     for section in ("experiences", "education", "projects",
                     "certifications"):
         for item in content.get(section) or []:
@@ -93,20 +99,10 @@ def _content_terms(content: dict) -> dict[str, list[str]]:
     return out
 
 
-def _offer_keywords(offer: dict) -> list[str]:
-    """Keywords de la oferta (titulo + descripcion + requisitos)."""
-    from app.adapt.matcher import offer_required_skills
-    from app.analysis.signals import norm
-
-    offer = offer or {}
-    text = " ".join(str(offer.get(k) or "") for k in (
-        "title", "description", "requirements", "responsibilities"))
-    return offer_required_skills(offer, norm(text))
-
-
 def _pdf_facts(pdf_path) -> dict:
     """Paginas + texto extraible (0 paginas si ilegible)."""
-    facts: dict = {"pages": 0, "chars": 0, "readable": False, "text": ""}
+    facts: dict = {"pages": 0, "chars": 0, "readable": False, "text": "",
+                   "last_page_chars": 0}
     try:
         from pathlib import Path
 
@@ -114,7 +110,9 @@ def _pdf_facts(pdf_path) -> dict:
 
         reader = PdfReader(str(Path(pdf_path)))
         facts["pages"] = len(reader.pages)
-        text = "\n".join((p.extract_text() or "") for p in reader.pages)
+        texts = [p.extract_text() or "" for p in reader.pages]
+        text = "\n".join(texts)
+        facts["last_page_chars"] = len(texts[-1].strip()) if texts else 0
         facts["text"] = text
         facts["chars"] = len(text.strip())
         facts["readable"] = facts["chars"] > 200
@@ -232,47 +230,7 @@ def audit_cv(content: dict, profile: dict, offer: dict,
     except Exception:  # noqa: BLE001
         pass
 
-    # 5. Personalizacion: cobertura de keywords (informativa, no exige
-    # lo que el candidato no tiene).
-    try:
-        keywords = _offer_keywords(offer)
-        declared_all = {norm(t) for bucket in declared.values()
-                        for t in bucket}
-        present = [k for k in keywords if norm(k) in declared_all]
-        missing_real = [k for k in keywords
-                        if norm(k) not in declared_all
-                        and norm(k) in real]
-        if missing_real:
-            allowed.append(
-                "Priorizar en experiencia/proyectos (es real pero no "
-                f"destaca): {', '.join(missing_real[:6])}.")
-        coverage = round(100 * len(present) / len(keywords)) if keywords \
-            else 100
-    except Exception:  # noqa: BLE001
-        coverage, present, missing_real, keywords = 0, [], [], []
-
-    # 6. Checklist §10: titulo e introduccion alineados al cargo.
-    vacancy_role = str(((offer or {}).get("title")) or "").strip()
-    header_title = str(content.get("title") or "")
-    summary_text = str(content.get("summary") or "")
-    if vacancy_role:
-        if vacancy_role.lower() in header_title.lower():
-            allowed.append("Titulo alineado al cargo de la vacante.")
-        else:
-            issue("personalizacion",
-                  "El titulo no refleja el cargo (sin evidencia comun: "
-                  "se conserva el del perfil).")
-        role_mentioned = vacancy_role.lower() in summary_text.lower()
-        summary_hits = [k for k in present
-                        if k.lower() in summary_text.lower()]
-        if role_mentioned or summary_hits:
-            allowed.append("La introduccion menciona el rol y/o keywords "
-                           "relevantes.")
-        else:
-            issue("personalizacion",
-                  "La introduccion no menciona el rol ni keywords "
-                  "de la oferta.")
-    # 7. PDF: paginas, legibilidad ATS y densidad.
+    # 5. PDF e informe ATS (sobre el texto que de verdad tiene el PDF).
     facts = _pdf_facts(pdf_path) if pdf_path else {
         "pages": 0, "chars": 0, "readable": False, "text": ""}
     try:
@@ -305,13 +263,24 @@ def audit_cv(content: dict, profile: dict, offer: dict,
     else:
         issue("ats", "No se pudo leer el PDF para auditarlo.")
 
+    from app.adapt import ats as ats_module
+    from app.adapt import matcher
+    from app.adapt.vacancy import analyze_vacancy
+
+    vacancy = analyze_vacancy(offer, matcher.profile_skills(profile or {}))
+    ats = ats_module.evaluate(facts["text"], content or {}, profile or {},
+                              vacancy, facts["pages"], max_pages)
+    if ats["unused"]:
+        allowed.append("Es real y la oferta lo pide, pero no salió: "
+                       + ", ".join(ats["unused"][:6]) + ".")
+
     blocking = [i for i in issues if i["blocking"]]
     scores = {
         "veracidad": 100 if not any(
             i["area"] == "veracidad" for i in blocking) else 40,
         "configuracion": 100 if not any(
             i["area"] == "configuracion" for i in blocking) else 50,
-        "personalizacion": coverage,
+        "personalizacion": ats["score"] or 0,
         "ats": 100 if facts["readable"] else 40,
         "estructura": max(0, 100 - 10 * len(
             [i for i in issues if i["area"] == "estructura"])),
@@ -329,10 +298,11 @@ def audit_cv(content: dict, profile: dict, offer: dict,
         "improvements_blocked": blocked,
         "facts": {"pages": facts["pages"], "chars": facts["chars"],
                   "readable": facts["readable"]},
+        "ats": ats,
         "keyword_coverage": {
-            "total": len(keywords),
-            "present": len(present),
-            "missing_real": missing_real[:10],
+            "total": len(vacancy["terms"]),
+            "present": len(ats["found"]),
+            "missing_real": ats["unused"][:10],
         },
     }
 

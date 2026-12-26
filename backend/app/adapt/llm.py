@@ -69,4 +69,10 @@ def _polish_with_gemini(
     summary = str(parsed.get("summary") or "").strip()
     if not (30 <= len(summary) <= 600):
         raise ValueError("Resumen pulido fuera de rango")
+    from app.adapt.rewrite import verify_claims
+
+    ok, reason = verify_claims(
+        f"{original} {' '.join(matched_skills)}", summary)
+    if not ok:
+        raise ValueError(f"Resumen con datos nuevos ({reason})")
     return summary

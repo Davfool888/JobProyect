@@ -10,6 +10,16 @@ export interface Question {
   answer: string;
 }
 
+/** Comparación entre lo que pide la oferta y el PDF ya generado. */
+export interface CvReport {
+  score: number | null;
+  found: string[];
+  unused: string[];
+  missing: string[];
+  checks: Array<{ code: string; message: string }>;
+  warnings: string[];
+}
+
 export interface Application {
   job_id: string;
   title: string;
@@ -28,7 +38,11 @@ export interface Application {
   sent_at: string | null;
   note: string;
   closed?: boolean;
-  cv: { status: "idle" | "processing" | "done" | "error"; message?: string };
+  cv: {
+    status: "idle" | "processing" | "done" | "error";
+    message?: string;
+    report?: CvReport;
+  };
   events: Array<{ at: string; type: string; stage?: string }>;
 }
 

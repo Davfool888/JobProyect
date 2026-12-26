@@ -130,6 +130,12 @@ def polish_summary_for_user(client: UserLLM, original: str,
     summary = str(parsed.get("summary") or "").strip()
     if not (30 <= len(summary) <= 600):
         raise ValueError("Resumen pulido fuera de rango")
+    from app.adapt.rewrite import verify_claims
+
+    ok, reason = verify_claims(
+        f"{original} {' '.join(matched_skills)}", summary)
+    if not ok:
+        raise ValueError(f"Resumen con datos nuevos ({reason})")
     return {"summary": summary,
             "provider": client.provider_used or "user"}
 
@@ -219,13 +225,14 @@ def adapt_profile_for_user(client: UserLLM, *, job_title: str,
 
     El prompt lleva solo texto plano: titulo/skills/descripcion de la
     oferta + resumen/experiencias del perfil. La respuesta debe ser
-    JSON con strings; todo se verifica contra los originales
-    (longitud del resumen + verify_rewrite por experiencia). Cualquier
-    fallo lanza ValueError y el llamador usa el flujo deterministico.
+    JSON con strings y todo se verifica contra los originales. Si una
+    parte trae algo que el perfil no dice, ESA parte queda como estaba;
+    si nada sirve, ValueError y el llamador sigue sin IA.
     Devuelve {"summary", "experiences": [{"index", "bullets"}],
     "provider"}. `index` es la posicion en `experiences` (las entradas
     sin bullets se omiten del request y del resultado).
     """
+    from app.adapt.rewrite import verify_claims
     from app.adapt.rewrite import verify_rewrite
     from app.ai.providers.gemini import _extract_json
 
@@ -261,7 +268,13 @@ def adapt_profile_for_user(client: UserLLM, *, job_title: str,
             f"- {b}" for b in bullets) + "\n"
 
     prompt = (
-        "Adapta este perfil a la oferta. REGLAS ESTRICTAS: usa UNICAMENTE "
+        "Adapta este perfil a la oferta para que un filtro ATS y una "
+        "persona de seleccion vean rapido lo que coincide. El resumen abre "
+        "con quien es la persona y sigue con lo que mas pesa en la oferta. "
+        "Cada bullet empieza con un verbo en pasado y nombra que hizo, con "
+        "que y para que. Escribe en español. Donde el perfil diga lo mismo "
+        "que las SKILLS OFERTA con otras palabras, usa las de la oferta. "
+        "REGLAS ESTRICTAS: usa UNICAMENTE "
         "los hechos del perfil (sin inventar experiencia, tecnologias, "
         "empresas, fechas, metricas ni responsabilidades nuevas); solo "
         "reordena y enfatiza lo relevante para el cargo usando estas "
@@ -287,14 +300,22 @@ def adapt_profile_for_user(client: UserLLM, *, job_title: str,
     if not isinstance(parsed, dict):
         raise ValueError("respuesta sin objeto JSON")
 
+    rejected: list[str] = []
     new_summary = parsed.get("summary", summary)
     if not isinstance(new_summary, str):
         raise ValueError("resumen no textual")
     new_summary = new_summary.strip()
-    if summary and not (30 <= len(new_summary) <= 600):
-        raise ValueError("resumen pulido fuera de rango")
     if not summary:
         new_summary = summary
+    elif new_summary != summary:
+        source = " . ".join([summary, *(allowed_skills or []), *(
+            b for _, _, _, bullets in indexed for b in bullets)])
+        ok, reason = verify_claims(source, new_summary)
+        if ok and not (30 <= len(new_summary) <= 700):
+            ok, reason = False, "largo fuera de rango"
+        if not ok:
+            rejected.append(f"resumen ({reason})")
+            new_summary = summary
 
     by_index: dict[int, list[str]] = {}
     for item in parsed.get("experiences", []) or []:
@@ -319,8 +340,13 @@ def adapt_profile_for_user(client: UserLLM, *, job_title: str,
             continue
         ok, reason = verify_rewrite(originals[pos], bullets)
         if not ok:
-            raise ValueError(f"verificacion fallo en exp {pos} ({reason})")
+            rejected.append(f"experiencia {pos} ({reason})")
+            continue
         out_exps.append({"index": pos, "bullets": bullets})
+    if rejected:
+        logger.warning("IA: partes descartadas: %s", "; ".join(rejected))
+        if new_summary == summary and not out_exps:
+            raise ValueError("verificacion fallo: " + "; ".join(rejected))
     out_exps.sort(key=lambda e: e["index"])
     return {"summary": new_summary, "experiences": out_exps,
             "provider": client.provider_used or "user"}

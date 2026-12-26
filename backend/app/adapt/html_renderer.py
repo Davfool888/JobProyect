@@ -9,7 +9,11 @@ experiencia con bullets, proyectos, educación, otros estudios, otros conocimien
 from __future__ import annotations
 
 import html
+import re
 from pathlib import Path
+
+
+OBJECTIVE_LABEL = "Cargo objetivo:"
 
 
 def _templates_dir() -> Path:
@@ -163,46 +167,18 @@ def _fit_profile_length(text: str, length: str) -> str:
 def _contact_lines(content: dict, show_links: bool = True) -> tuple[str, str]:
     """Dos lineas como el ejemplo: ubicacion|tel|email y enlaces.
 
-    Lo importante que falte no se inventa: se marca en el mismo
-    pedazo con '(falta información de ...)'. Con show_links=False
-    se omite la linea de enlaces.
+    Lo que falte se omite: el aviso es para la persona, en la app, no
+    para quien recibe la hoja de vida. Con show_links=False se omite la
+    linea de enlaces.
     """
-    missing = set(content.get("missing") or [])
     line1 = [content.get("location"), content.get("phone"),
              content.get("email")]
-    if "phone" in missing:
-        line1.append(_missing_text("phone"))
-    if "email" in missing:
-        line1.append(_missing_text("email"))
     line2 = ([_display_url(content.get("linkedin")),
               _display_url(content.get("github")),
               _display_url(content.get("portfolio"))] if show_links else [])
-    first = " | ".join(esc(p) for p in line1 if str(p).strip())
-    second = " | ".join(esc(p) for p in line2 if str(p).strip())
+    first = " | ".join(esc(p) for p in line1 if str(p or "").strip())
+    second = " | ".join(esc(p) for p in line2 if str(p or "").strip())
     return first, second
-
-
-MISSING_LABELS = {
-    "title": "título profesional",
-    "email": "correo electrónico",
-    "phone": "teléfono",
-    "summary": "resumen profesional",
-    "skills": "habilidades",
-    "experiences": "experiencia laboral",
-    "education": "educación",
-}
-
-
-def _missing_text(code: str) -> str:
-    return f"(falta información de {MISSING_LABELS.get(code, code)})"
-
-
-def _missing_block(content: dict, code: str) -> str:
-    """Parrafo marcador para secciones sin datos del perfil."""
-    if code in (content.get("missing") or []):
-        return (f'<p class="missing-info">'
-                f"{esc(_missing_text(code))}</p>")
-    return ""
 
 
 def _section(title: str, inner: str) -> str:
@@ -212,111 +188,47 @@ def _section(title: str, inner: str) -> str:
 
 
 def _technical_skills_block(content: dict) -> str:
-    """Genera bloque de competencias técnicas categorizadas."""
-    skills_groups = content.get("skills_groups") or {}
-    # Mapeo de claves a títulos legibles (acepta las claves del fixture
-    # demo y variantes de otros perfiles).
-    category_map = {
-        "data": "Análisis de Datos",
-        "analysis": "Análisis de Datos",
-        "data_analysis": "Análisis de Datos",
-        "languages": "Lenguajes y Análisis",
-        "programming": "Lenguajes de Programación",
-        "bi": "BI y Visualización",
-        "databases": "Bases de Datos",
-        "automation": "Automatización y APIs",
-        "backend": "Desarrollo Backend",
-        "ml": "Machine Learning / Computer Vision",
-        "tools": "Herramientas",
-        "business": "Negocios e Inteligencia de Negocios",
-    }
-
+    """Bloques ya elegidos por el selector: primero lo que pide la oferta."""
+    sections = content.get("skills_sections")
+    if sections is None:
+        items = content.get("skills") or content.get("skills_technical")
+        sections = [{"title": "", "items": items or []}]
     blocks = []
-    shown: set[str] = set()
-    for key, title in category_map.items():
-        items = []
-        for item in skills_groups.get(key) or []:
-            # La misma habilidad en dos grupos se imprime una vez.
-            low = str(item).strip().lower()
-            if low and low not in shown:
-                shown.add(low)
-                items.append(item)
-        if items:
-            items_str = ", ".join(esc(i) for i in items if str(i).strip())
-            if items_str:
-                blocks.append(
-                    f'<div class="skills-category">'
-                    f'<div class="skills-category-title">{esc(title)}</div>'
-                    f'<p class="skills-list">{items_str}</p>'
-                    f"</div>"
-                )
-
-    # Las agregadas a mano que no están en ningún grupo.
-    extra = [str(s).strip() for s in content.get("skills_technical") or []
-             if str(s).strip() and str(s).strip().lower() not in shown]
-    if extra:
-        title = "Otras" if blocks else "Competencias Técnicas"
+    for section in sections:
+        items = ", ".join(esc(i) for i in section.get("items") or []
+                          if str(i).strip())
+        if not items:
+            continue
+        title = section.get("title")
         blocks.append(
-            f'<div class="skills-category">'
-            f'<div class="skills-category-title">{title}</div>'
-            f'<p class="skills-list">{", ".join(esc(s) for s in extra)}</p>'
-            f"</div>"
-        )
-
-    if not blocks:
-        return _section("Competencias Técnicas",
-                        _missing_block(content, "skills"))
-
+            '<p class="skills-list">'
+            + (f"<strong>{esc(title)}:</strong> " if title else "")
+            + f"{items}</p>")
     return _section("Competencias Técnicas", "".join(blocks))
 
 
 def _soft_skills_block(content: dict) -> str:
-    """Genera bloque de habilidades blandas con descripción."""
-    soft_skills = content.get("skills_soft") or []
-    if not soft_skills:
-        return ""
-
-    # Mapeo de habilidades a descripciones (basado en el CV ejemplo)
-    descriptions = {
-        "Pensamiento analítico": "análisis e interpretación de información para apoyar la toma de decisiones.",
-        "Comunicación y trabajo en equipo": "capacidad para comunicar información y colaborar con diferentes áreas y equipos.",
-        "Orientación a resultados": "enfoque en el cumplimiento de objetivos e indicadores.",
-        "Atención al detalle": "validación, revisión y organización de información para mantener la calidad de los datos.",
-        "Pensamiento crítico": "evaluación objetiva de información para resolver problemas complejos.",
-        "Adaptabilidad": "capacidad de ajustarse a nuevos entornos y tecnologías rápidamente.",
-        "Organización": "gestión eficiente del tiempo y recursos en proyectos múltiples.",
-        "Resolución de problemas": "identificación y solución de inconvenientes técnicos y de negocio.",
-        "Aprendizaje autónomo": "actualización continua de conocimientos técnicos por iniciativa propia.",
-        "Trabajo en equipo": "colaboración efectiva en equipos multidisciplinarios.",
-    }
-
-    items = []
-    for skill in soft_skills:
-        skill_str = str(skill).strip()
-        if not skill_str:
-            continue
-        desc = descriptions.get(skill_str, "")
-        if desc:
-            items.append(
-                f'<div class="soft-skill-item">'
-                f'<span class="soft-skill-label">{esc(skill_str)}:</span> '
-                f'<span class="soft-skill-desc">{esc(desc)}</span>'
-                f"</div>"
-            )
-        else:
-            items.append(
-                f'<div class="soft-skill-item">'
-                f'<span class="soft-skill-label">{esc(skill_str)}</span>'
-                f"</div>"
-            )
-
+    """Solo las que la persona declaro, sin frases de relleno."""
+    items = [esc(str(s).strip()) for s in content.get("skills_soft") or []
+             if str(s).strip()]
     if not items:
         return ""
+    return _section("Habilidades Blandas",
+                    f'<p class="skills-list">{", ".join(items)}</p>')
 
-    return _section(
-        "Habilidades Blandas",
-        f'<div class="soft-skills-list">{"".join(items)}</div>'
-    )
+
+def _dates(item: dict, fmt: str) -> str:
+    """Periodo de una entrada; vale tambien el texto importado
+    ("2022 -- 2023") cuando no hay fechas separadas."""
+    start = _fmt_month(item.get("start") or item.get("start_date") or "", fmt)
+    end = "Actualidad" if item.get("is_current") else _fmt_month(
+        item.get("end") or item.get("end_date") or "", fmt)
+    if start and end:
+        return f"{start} – {end}"
+    if start or end:
+        return start or end
+    text = str(item.get("period") or item.get("year") or "").strip()
+    return re.sub(r"\s*(?:--+|[–—])\s*", " – ", text)
 
 
 def _experience_block(content: dict, fmt: str = "MMM YYYY",
@@ -334,14 +246,7 @@ def _experience_block(content: dict, fmt: str = "MMM YYYY",
         role = exp.get("title") or exp.get("role") or ""
         company = exp.get("company") or ""
         city = exp.get("city") or exp.get("location") or ""
-        start = _fmt_month(exp.get("start") or exp.get("start_date") or "", fmt)
-        end_raw = exp.get("end") or exp.get("end_date") or ""
-        if exp.get("is_current"):
-            dates = f"{start} – Actualidad" if start else "Actualidad"
-        elif start and _fmt_month(end_raw, fmt):
-            dates = f"{start} – {_fmt_month(end_raw, fmt)}"
-        else:
-            dates = start or _fmt_month(end_raw, fmt)
+        dates = _dates(exp, fmt)
 
         sentences = _split_sentences(
             _strip_general_label(exp.get("description") or ""))
@@ -381,8 +286,7 @@ def _experience_block(content: dict, fmt: str = "MMM YYYY",
         )
 
     if not blocks:
-        return _section("Experiencia Profesional",
-                        _missing_block(content, "experiences"))
+        return ""
 
     return _section("Experiencia Profesional",
                     "".join(blocks))
@@ -398,9 +302,7 @@ def _projects_block(content: dict, fmt: str = "MMM YYYY") -> str:
             continue
 
         name = proj.get("name") or proj.get("title") or ""
-        start = _fmt_month(proj.get("start") or proj.get("start_date") or "", fmt)
-        end = _fmt_month(proj.get("end") or proj.get("end_date") or "", fmt)
-        dates = f"{start} – {end}" if start and end else (start or end)
+        dates = _dates(proj, fmt)
         links = " · ".join(_display_url(p) for p in
                            [proj.get("url"), proj.get("repo")] if str(p).strip())
         techs = list(proj.get("technologies") or proj.get("technical_skills") or [])
@@ -434,9 +336,7 @@ def _education_block(content: dict, fmt: str = "MMM YYYY") -> str:
 
         degree = edu.get("degree") or edu.get("title") or ""
         institution = edu.get("institution") or ""
-        start = _fmt_month(edu.get("start") or edu.get("start_date") or "", fmt)
-        end = _fmt_month(edu.get("end") or edu.get("end_date") or "", fmt)
-        dates = f"{start} – {end}" if start and end else (start or end)
+        dates = _dates(edu, fmt)
 
         blocks.append(
             '<div class="item">'
@@ -450,8 +350,7 @@ def _education_block(content: dict, fmt: str = "MMM YYYY") -> str:
         )
 
     if not blocks:
-        return _section("Educación",
-                        _missing_block(content, "education"))
+        return ""
 
     return _section("Educación", "".join(blocks))
 
@@ -475,9 +374,7 @@ def _other_studies_block(content: dict, fmt: str = "MMM YYYY") -> str:
 
         title = study.get("title") or study.get("degree") or ""
         institution = study.get("institution") or study.get("academy") or ""
-        start = _fmt_month(study.get("start") or study.get("start_date") or "", fmt)
-        end = _fmt_month(study.get("end") or study.get("end_date") or "", fmt)
-        dates = f"{start} – {end}" if start and end else (start or end)
+        dates = _dates(study, fmt)
 
         blocks.append(
             '<div class="study-item">'
@@ -558,7 +455,11 @@ def _languages_block(content: dict) -> str:
         academy = lang.get("academy") or ""
 
         detail_parts = []
-        if level:
+        if level and {listening, reading, writing, speaking} <= {level, ""}:
+            # El mismo nivel en todo se dice una vez.
+            detail_parts.append(esc(level))
+            listening = reading = writing = speaking = ""
+        elif level:
             detail_parts.append(f"General {esc(level)}")
         if listening:
             detail_parts.append(f"Listening {esc(listening)}")
@@ -711,24 +612,19 @@ def render_cv_html(content: dict, job: dict | None = None, pdf_config: dict | No
     if pdf_config:
         css = _apply_pdf_config_to_css(css, pdf_config)
 
-    # Linea de titulo: SOLO el titulo del perfil. El rol de la oferta
-    # no se hace pasar por titulo propio: va en "Cargo objetivo".
-    # Si el perfil no trae titulo, se marca en vez de inventarlo.
+    # Titulo: SOLO el del perfil. El cargo de la oferta va rotulado como
+    # objetivo: asi el filtro lo encuentra y nadie se atribuye un cargo.
     adapted = str(content.get("target_role") or "").strip()
     own = str(content.get("title") or "").strip()
-    professional_title = own or _missing_text("title")
-    if adapted and adapted.lower() != own.lower() \
-            and adapted.lower() not in own.lower():
-        objective_line = f"Cargo objetivo: {adapted}"
-    else:
-        objective_line = ""
+    objective_line = f"{OBJECTIVE_LABEL} {adapted}" if adapted \
+        and adapted.lower() not in own.lower() else ""
 
     cfg = pdf_config or {}
     show_links = cfg.get("show_links", True) not in (
         False, 0, "0", "false", "False")
     line1, line2 = _contact_lines(content, show_links=show_links)
 
-    # Summary: del perfil (con o sin pulido LLM). Si falta, se marca.
+    # Summary: del perfil (con o sin pulido LLM). Si falta, se omite.
     # profile_length recorta por oraciones (subconjunto, no reescritura).
     summary = ""
     if str(content.get("summary") or "").strip():
@@ -737,9 +633,6 @@ def render_cv_html(content: dict, job: dict | None = None, pdf_config: dict | No
             f'<p class="summary">'
             f"{esc(_fit_profile_length(content.get('summary'), cfg.get('profile_length')))}</p>"
         )
-    else:
-        summary = _section(
-            "Perfil Profesional", _missing_block(content, "summary"))
 
     # Orden de secciones desde pdf_config o default unico centralizado.
     # Slugs desconocidos se ignoran; quitar un slug oculta la seccion.
@@ -779,7 +672,7 @@ def render_cv_html(content: dict, job: dict | None = None, pdf_config: dict | No
     titles = {
         "CSS": css,
         "FULL_NAME": esc(content.get("full_name")),
-        "TITLE_LINE": esc(professional_title),
+        "TITLE_LINE": esc(own),
         "OBJECTIVE_LINE": esc(objective_line),
         "CONTACT_LINE_1": line1,
         "CONTACT_LINE_2": line2,
@@ -791,6 +684,7 @@ def render_cv_html(content: dict, job: dict | None = None, pdf_config: dict | No
     html_text = template
     for key, value in titles.items():
         html_text = html_text.replace("{{" + key + "}}", value)
+    html_text = re.sub(r'\s*<p class="[\w-]+"></p>', "", html_text)
 
     if not content.get("full_name") and "<section>" not in html_text:
         raise ValueError("Contenido insuficiente para generar el HTML.")

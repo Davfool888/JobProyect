@@ -170,6 +170,9 @@ def _cv_state(db, app: dict, uid, email) -> dict:
     out = {"status": status}
     if status == "error":
         out["message"] = (state.get("error") or {}).get("message", "")
+    report = (state.get("result") or {}).get("ats")
+    if status == "done" and report:
+        out["report"] = report
     return out
 
 

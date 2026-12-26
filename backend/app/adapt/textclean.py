@@ -64,6 +64,12 @@ def _keep() -> frozenset[str]:
             keep.add(_sc.canonical_key(canon))
     except Exception:  # noqa: BLE001
         pass
+    try:
+        from app.adapt import terms as _terms
+
+        keep.update(k.replace(" ", "") for k in _terms._aliases())
+    except Exception:  # noqa: BLE001
+        pass
     for extra in ("yolov8", "opencv", "roboflow", "scikit-learn",
                   "fastapi", "pandas", "numpy", "github", "linkedin",
                   "javascript", "typescript", "powerbi", "utf8", "base64",
@@ -137,6 +143,7 @@ def clean_text(text: str | None) -> str:
     out = re.sub(f"([{_LOWER}{_UPPER}])(\\()", r"\1 \2", out)
     # Guion largo sin espacios (Cooperativas– Analisis).
     out = re.sub(r"(\S)\s*[–—]\s*(\S)", r"\1 – \2", out)
+    out = re.sub(r"\s+--+\s+", " – ", out)  # raya de LaTeX
     # Corte de palabra por salto de linea ('procesa- miento' ->
     # 'procesamiento'). Solo guion pegado a letra + continuacion en
     # minusculas: rangos ('30 - 40'), 'pre- y post-' y fechas intactos.

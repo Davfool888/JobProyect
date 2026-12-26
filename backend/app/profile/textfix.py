@@ -68,7 +68,7 @@ def _tech_vocab() -> tuple[list[str], set[str]]:
     for extra in ("yolov8", "opencv", "roboflow", "scikit-learn",
                   "fastapi", "pandas", "numpy", "github", "linkedin",
                   "mariadb", "postgresql", "mysql", "sqlite", "mongodb",
-                  "mssql"):
+                  "mssql", "sqlalchemy"):
         terms.add(extra)
     _vocab = sorted(terms, key=len, reverse=True)
     _vocab_set = set(terms)
@@ -111,8 +111,10 @@ def _split_token(token: str) -> str:
             return core[:cut] + " " + core[cut:] + tail
         # Pegado DESPUES del termino: 'Pythonpara'.
         after = re.match(re.escape(term) + r"(.+)$", core, re.IGNORECASE)
+        # Un plural no es una palabra pegada (automatizacion|es).
         if after and len(after.group(1)) >= 2 and re.fullmatch(
-                _LETTERS, after.group(1)):
+                _LETTERS, after.group(1)) \
+                and after.group(1).lower() not in ("es", "as", "os"):
             cut = len(core) - len(after.group(1))
             return core[:cut] + " " + core[cut:] + tail
     # Caso mecanico: palabra comun + numero ('de10.000').

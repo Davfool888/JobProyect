@@ -89,6 +89,9 @@ def adapt_profile_for_job(db, job_id, uid: str | None = None,
         profile, profile_warnings = stages.stage_coerce(profile)
     adapt_warnings = list(config_warnings) + list(profile_warnings)
 
+    with stages._timed(timings, "detail"):
+        job, detail_warnings = stages.stage_detail(db, job)
+    adapt_warnings += detail_warnings
     offer = stages.build_offer(job)
     if not offer["title"] and not offer["description"]:
         raise AdaptError(
@@ -122,7 +125,8 @@ def adapt_profile_for_job(db, job_id, uid: str | None = None,
 
     with stages._timed(timings, "audit"):
         audit, audit_warnings, html_text = stages.stage_audit(
-            content, profile, offer, pdf_config, directory, html_text)
+            content, profile, offer, pdf_config, directory, html_text,
+            matching.get("vacancy"))
     adapt_warnings = list(adapt_warnings) + list(audit_warnings)
 
     # Puerta de entrega: con errores bloqueantes NO se marca done ni

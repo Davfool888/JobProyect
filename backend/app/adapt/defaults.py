@@ -60,6 +60,6 @@ LIMIT_DEFAULTS = {
     "max_experiences": 3,
     "max_projects": 3,
     "max_certifications": 3,
-    "max_education": 2,
+    "max_education": 4,
     "max_skills": 12,
 }

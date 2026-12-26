@@ -644,6 +644,36 @@
   color: var(--text-muted);
 }
 
+.cv-report {
+  display: grid;
+  gap: 12px;
+  margin-top: var(--space-4, 16px);
+}
+
+.cv-report p {
+  margin: 0;
+}
+
+.cv-report .btn {
+  justify-self: start;
+}
+
+.cv-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cv-checks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
 .question {
   margin-bottom: 14px;
 }

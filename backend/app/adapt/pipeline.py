@@ -9,7 +9,10 @@ validate -> render -> pdf -> audit(+retry) -> finish.
 """
 from __future__ import annotations
 
+import logging
 import time as _time
+
+logger = logging.getLogger(__name__)
 
 
 class Timings(dict):
@@ -51,9 +54,11 @@ class _timed:
 def stage_config(db, uid):
     """pdf_config coercionada + warnings. No toca lo guardado."""
     from app.adapt import content as adapt_content
+    from app.services.pdf_config import DEFAULTS
     from app.services.pdf_config import get_pdf_config_for_renderer
 
-    raw_config = get_pdf_config_for_renderer(db, uid) if uid else {}
+    raw_config = get_pdf_config_for_renderer(db, uid) if uid \
+        else dict(DEFAULTS)
     return adapt_content.coerce_pdf_config(raw_config)
 
 
@@ -70,6 +75,45 @@ def stage_job(db, job_id):
     if not job:
         raise AdaptError("JOB_NOT_FOUND", "Oferta no encontrada.", http=404)
     return job
+
+
+# Menos texto que esto no dice que pide la oferta.
+MIN_DESCRIPTION = 200
+
+
+def stage_detail(db, job):
+    """Trae del portal la descripcion que falte y la guarda.
+
+    Muchas busquedas solo dejan el titulo, y con el titulo no hay a que
+    adaptarse. Si el portal no responde se sigue con lo que hay.
+    Devuelve (job, avisos).
+    """
+    if len(str(job.description or "").strip()) >= MIN_DESCRIPTION:
+        return job, []
+    warning = ["La oferta no trae descripción: la hoja de vida se adaptó "
+               "solo con el nombre del cargo."]
+    url = str(getattr(job, "url", "") or "")
+    source = str(getattr(job, "source", "") or "")
+    if not url.startswith("http"):
+        return job, warning
+    from app.scraper.registry import SOURCES
+
+    if source.lower() not in SOURCES:
+        return job, warning
+    try:
+        from app.scraper.registry import get_scraper
+        from app.services.job_service import update_job_fields
+
+        detail = get_scraper(source).get_job_detail(url) or {}
+        text = str(detail.get("description") or "").strip()
+        # Si la oferta ya cerro, el portal deja un texto generico corto.
+        if len(text) < MIN_DESCRIPTION:
+            return job, warning
+        job = update_job_fields(db, job.id, {"description": text})
+    except Exception as error:  # noqa: BLE001
+        logger.warning("Sin detalle de la oferta %s: %s", job.id, error)
+        return job, warning
+    return job, []
 
 
 def stage_coerce(profile: dict):
@@ -143,8 +187,6 @@ def stage_select(profile: dict, offer: dict, matching: dict,
     for key in ("full_name", "title", "email", "phone", "linkedin",
                 "github", "portfolio", "location"):
         content[key] = profile.get(key, "")
-    if content.get("title_line"):
-        content["title"] = content["title_line"]
     return content
 
 
@@ -184,7 +226,10 @@ def stage_llm(content: dict, matching: dict, pdf_config: dict,
                 job_title=job_title,
                 job_company=job_company,
                 job_description=job_desc,
-                job_skills=list(matching.get("matched_skills") or []),
+                job_skills=[
+                    row["words"] for row in (matching.get("vacancy") or {})
+                    .get("terms") or [] if row["term"] not in
+                    (matching.get("missing_skills") or [])],
                 profile_summary=str(content.get("summary") or ""),
                 experiences=list(content.get("experiences") or []),
                 allowed_skills=list(content.get("skills") or []),
@@ -254,8 +299,8 @@ def stage_llm(content: dict, matching: dict, pdf_config: dict,
 
 
 def _missing_profile_fields(content: dict) -> list[str]:
-    """Campos importantes ausentes en el perfil (sin inventar: el
-    renderer los muestra como '(falta información de ...)')."""
+    """Campos importantes ausentes en el perfil, para avisarle a la
+    persona (en el PDF no se escribe nada en su lugar)."""
     missing: list[str] = []
 
     def blank(value) -> bool:
@@ -350,43 +395,65 @@ def stage_pdf(html_text: str, directory, filename: str = "cv.pdf"):
 
 
 def stage_audit(content: dict, profile: dict, offer: dict,
-                pdf_config: dict, directory, html_text: str):
-    """Audita y reintenta UNA vez en compacto si excede paginas.
+                pdf_config: dict, directory, html_text: str,
+                vacancy: dict | None = None):
+    """Ajusta a las paginas pedidas y audita el PDF final.
 
-    Devuelve (audit, warnings_extra, html_final). No recorta
-    informacion obligatoria.
+    Si no cabe: primero menos detalle de lo lejano a la vacante, luego
+    letra compacta y al final las dos cosas. Los empleos nunca se quitan.
+    Devuelve (audit, warnings_extra, html_final).
     """
+    from pathlib import Path
+
     from app.adapt import audit as adapt_audit
+    from app.adapt import html_renderer
     from app.adapt import pdf
+    from app.adapt import selector
 
     warnings: list[str] = []
-    pdf_path = __import__("pathlib").Path(directory) / "cv.pdf"
-    (directory / "cv.html").write_text(html_text, encoding="utf-8")
-    audit = adapt_audit.audit_cv(
-        content, profile, offer, pdf_config, pdf_path)
+    pdf_path = Path(directory) / "cv.pdf"
     try:
         max_pages = int(pdf_config.get("max_pages", 0) or 0)
     except (TypeError, ValueError):
         max_pages = 0
-    if max_pages > 0 and audit["facts"]["pages"] > max_pages \
-            and not pdf_config.get("compact_mode"):
-        from app.adapt import html_renderer
-
-        compact_config = dict(pdf_config, compact_mode=True)
-        try:
-            retry_html = html_renderer.render_cv_html(
-                content, offer, compact_config)
-            (directory / "cv.html").write_text(
-                retry_html, encoding="utf-8")
-            pdf.html_to_pdf(retry_html, pdf_path)
-            html_text = retry_html
-            audit = adapt_audit.audit_cv(
-                content, profile, offer, compact_config, pdf_path)
+    final, config = content, pdf_config
+    compact = dict(pdf_config, compact_mode=True)
+    if max_pages > 0 and \
+            adapt_audit._pdf_facts(pdf_path)["pages"] > max_pages:
+        less = selector.tighten(content, vacancy or {}, 1)
+        least = selector.tighten(content, vacancy or {}, 2)
+        for option, option_config in ((less, pdf_config), (less, compact),
+                                      (least, compact)):
+            try:
+                retry = html_renderer.render_cv_html(
+                    option, offer, option_config)
+                pdf.html_to_pdf(retry, pdf_path)
+            except (ValueError, pdf.PdfError):
+                break
+            html_text, final, config = retry, option, option_config
+            if adapt_audit._pdf_facts(pdf_path)["pages"] <= max_pages:
+                break
+        if final is not content:
+            content.update(final)
             warnings.append(
-                "Se excedia el maximo de paginas: se regenero en modo "
-                "compacto (mismo contenido).")
-        except (ValueError, pdf.PdfError):
+                f"Se resumió lo menos cercano a la vacante para que quepa "
+                "en " + ("1 página." if max_pages == 1 else f"{max_pages} páginas."))
+    facts = adapt_audit._pdf_facts(pdf_path)
+    if facts["pages"] > 1 and facts["last_page_chars"] < 700 \
+            and not config.get("compact_mode"):
+        # Una ultima pagina con dos renglones se ve descuidada.
+        spare = Path(directory) / "cv.compact.pdf"
+        try:
+            retry = html_renderer.render_cv_html(content, offer, compact)
+            pdf.html_to_pdf(retry, spare)
+            if adapt_audit._pdf_facts(spare)["pages"] < facts["pages"]:
+                spare.replace(pdf_path)
+                html_text, config = retry, compact
+        except (ValueError, OSError, pdf.PdfError):
             pass
+        spare.unlink(missing_ok=True)
+    (Path(directory) / "cv.html").write_text(html_text, encoding="utf-8")
+    audit = adapt_audit.audit_cv(content, profile, offer, config, pdf_path)
     return audit, warnings, html_text
 
 
@@ -443,6 +510,8 @@ def stage_finish(job, uid, email, matching: dict, content: dict,
         "success": True,
         "warnings": warnings,
         "audit": audit,
+        # Informe para la persona: que pide la oferta y que encontro.
+        "ats": {**(audit.get("ats") or {}), "warnings": warnings},
         "timings": dict(timings),
         "job": {"id": job.id, "title": job.title or "",
                 "company": job.company or ""},

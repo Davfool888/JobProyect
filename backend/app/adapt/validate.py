@@ -73,6 +73,14 @@ def validate_pre_render(content: dict, profile: dict,
 
     # 2. Sin cifras nuevas: todo numero del contenido esta en el perfil.
     allowed_numbers = _profile_numbers(profile)
+    allowed_numbers |= {n.rstrip(".,") for n in allowed_numbers}
+    years = profile.get("years_experience")
+    if years not in (None, ""):
+        allowed_numbers.add(f"{float(years):g}".replace(".", ","))
+    for number in _numbers(str(content.get("summary") or "")):
+        if number.rstrip(".,") not in allowed_numbers:
+            issues.append(f"cifra nueva '{number}' en el resumen")
+            break
     for section in ("experiences", "education", "projects",
                     "certifications"):
         for item in content.get(section) or []:
@@ -81,8 +89,10 @@ def validate_pre_render(content: dict, profile: dict,
             blob = " ".join(str(item.get(k) or "") for k in
                             ("title", "name", "degree", "company",
                              "institution", "description"))
+            blob += " " + " ".join(
+                str(b) for b in item.get("bullets") or [])
             for number in _numbers(blob):
-                if number not in allowed_numbers:
+                if number.rstrip(".,") not in allowed_numbers:
                     issues.append(
                         f"cifra nueva '{number}' en "
                         f"'{str(item.get('title') or item.get('name') or '')[:40]}'")
