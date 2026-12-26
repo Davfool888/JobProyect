@@ -1,0 +1,6 @@
+# Datos reales de la app (base de datos, hojas de vida, PDF, respaldos).
+# Se quedan en el computador; solo se sube el perfil de ejemplo.
+/data/*
+!/data/profiles/
+/data/profiles/*
+!/data/profiles/base_cv.example.json

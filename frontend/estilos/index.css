@@ -1,0 +1,13 @@
+/* ============================================================
+   Job Agent: punto de entrada de los estilos
+   tokens      variables (colores, tamaños, espacios)
+   base        reinicio y tipografía
+   components  botones, tarjetas, campos, avisos, paneles
+   layout      menú, página y entrada
+   pages       lo propio de cada página
+   ============================================================ */
+@import "./tokens.css";
+@import "./base.css";
+@import "./components.css";
+@import "./layout.css";
+@import "./pages.css";

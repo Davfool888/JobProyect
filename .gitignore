@@ -1,0 +1,64 @@
+.venv/
+__pycache__/
+*.pyc
+
+.env
+.env.local
+.env.development
+.env.production
+
+# Firebase: jamas subir credenciales (ni el JSON ni la carpeta)
+# Cubre backend/.secrets/firebase-service-account.json y cualquier
+# service account que se guarde en otra ruta.
+/backend/.secrets/
+.secrets/
+*-key.json
+service-account*.json
+*service-account*.json
+firebase-service-account*.json
+firebase-credentials*.json
+firebase-adminsdk*.json
+*.pem
+*.key
+database/.env
+
+*.db
+*.sqlite
+*.sqlite3
+
+data/raw/*
+data/processed/*
+
+# Datos personales del candidato: jamas subir a GitHub
+/HOJADEVIDA/
+
+.vscode/
+.idea/
+
+.pytest_cache/
+.coverage
+
+
+node_modules/
+
+# Cualquier archivo de configuracion real; solo se suben los .example
+.env.*
+!.env.example
+
+# Copias de bases de datos y registros
+*.db-*
+*.sqlite-*
+*.bak
+*.log
+
+# No hacen parte del funcionamiento de la pagina (se quedan en local).
+# Las pruebas incluyen una hoja de vida real.
+/backend/tests/
+/backend/scripts/
+/backend/app/adapt/test_jobs.py
+/scripts/
+/iniciar-app.cmd
+/frontend/src/assets/hero.png
+/frontend/src/assets/react.svg
+/frontend/src/assets/vite.svg
+/frontend/public/icons.svg

@@ -1,0 +1,33 @@
+import { Suspense } from "react";
+import { Outlet } from "react-router-dom";
+import { useAuth } from "../../hooks/useAuth";
+import { ErrorState, LoadingState } from "../jobs/States";
+import { Sidebar } from "./Sidebar";
+
+export function Layout() {
+  const { serverError, retry, user } = useAuth();
+  return (
+    <div className="layout">
+      <a className="skip-link" href="#contenido">
+        Saltar al contenido
+      </a>
+      <Sidebar />
+      <main className="main" id="contenido">
+        {serverError && (
+          <div className="content-banner">
+            <ErrorState message={serverError} onRetry={retry} />
+          </div>
+        )}
+        {user?.isGuest && (
+          <p className="demo-banner">
+            Estás en la demostración: los datos son de ejemplo y no se consultan
+            los portales.
+          </p>
+        )}
+        <Suspense fallback={<LoadingState />}>
+          <Outlet />
+        </Suspense>
+      </main>
+    </div>
+  );
+}

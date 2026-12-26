@@ -1,0 +1,89 @@
+:root {
+  --bg: #f3f5f9;
+  --surface: #ffffff;
+  --surface-2: #edf1f6;
+  --border: #dbe2ea;
+  --border-soft: #e9eef4;
+
+  --text: #172033;
+  --text-muted: #56637a;
+  --text-faint: #7b879b;
+
+  --primary: #1f6feb;
+  --primary-dark: #1a5fd0;
+  --primary-text: #1a5fd0;
+  --primary-soft: #e6effd;
+
+  --success: #1a7f4b;
+  --success-soft: #e1f4ea;
+  --warning: #8a5a00;
+  --warning-soft: #fdf1d8;
+  --danger: #c0392b;
+  --danger-soft: #fbe9e7;
+  --neutral-soft: #e9eef4;
+
+  --match-high: #1c8c54;
+  --match-mid: #c98500;
+  --match-low: #8792a5;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 20px;
+  --radius-full: 999px;
+
+  --shadow: 0 1px 2px rgb(23 32 51 / 0.06);
+  --shadow-lg: 0 16px 44px rgb(23 32 51 / 0.18);
+
+  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui,
+    -apple-system, Roboto, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Inter", "Segoe UI", system-ui,
+    -apple-system, Roboto, sans-serif;
+  --font-size-base: 15px;
+  --font-size-sm: 13.5px;
+  --font-size-xs: 12.5px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --sidebar-w: 248px;
+  --transition-fast: 150ms ease;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --bg: #0b1220;
+  --surface: #131d31;
+  --surface-2: #1b2842;
+  --border: #283752;
+  --border-soft: #202e48;
+
+  --text: #e9eef7;
+  --text-muted: #a3b1c6;
+  --text-faint: #8090a8;
+
+  --primary: #2f7bf0;
+  --primary-dark: #4a8ef5;
+  --primary-text: #82b3ff;
+  --primary-soft: rgb(91 155 255 / 0.15);
+
+  --success: #1f8a55;
+  --success-soft: rgb(52 211 153 / 0.14);
+  --warning: #fbbf24;
+  --warning-soft: rgb(251 191 36 / 0.13);
+  --danger: #f98b8b;
+  --danger-soft: rgb(248 113 113 / 0.13);
+  --neutral-soft: #1f2d49;
+
+  --match-high: #38cf92;
+  --match-mid: #f2b632;
+  --match-low: #7d8ca5;
+
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 18px 48px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}
