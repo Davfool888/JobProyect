@@ -9,8 +9,13 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 
 logger = logging.getLogger(__name__)
+
+# Tras una falla no se insiste en cada PDF: solo haria esperar.
+_REST_SECONDS = 30 * 60
+_resting_until = 0.0
 
 
 def llm_available() -> bool:
@@ -32,14 +37,18 @@ def polish_summary(
     original: str, target_role: str, matched_skills: list[str]
 ) -> dict:
     """Devuelve {"summary": ..., "provider": ...}. Sin LLM: el original."""
+    global _resting_until
+
     original = str(original or "").strip()
-    if not llm_available():
+    if time.monotonic() < _resting_until or not llm_available():
         return {"summary": original, "provider": "none"}
     try:
         return {"summary": _polish_with_gemini(
             original, target_role, matched_skills), "provider": "gemini"}
     except Exception as error:  # noqa: BLE001
         logger.warning("Pulido LLM fallo, uso original: %s", error)
+        if not isinstance(error, ValueError):
+            _resting_until = time.monotonic() + _REST_SECONDS
         return {"summary": original, "provider": "none"}
 
 
@@ -47,7 +56,7 @@ def _polish_with_gemini(
     original: str, target_role: str, matched_skills: list[str]
 ) -> str:
     from app.ai.providers.gemini import GeminiProvider, _extract_json
-    from app.config import AI_TIMEOUT_SECONDS
+    from app.config import AI_CV_TIMEOUT_SECONDS
 
     provider = GeminiProvider()
     if not provider.available():
@@ -64,7 +73,7 @@ def _polish_with_gemini(
     )
     # Nota: solo Gemini implementa pulido; si no esta disponible se
     # usa el original (ver polish_summary).
-    raw = provider._generate(prompt, AI_TIMEOUT_SECONDS)
+    raw = provider._generate(prompt, AI_CV_TIMEOUT_SECONDS)
     parsed = _extract_json(raw)
     summary = str(parsed.get("summary") or "").strip()
     if not (30 <= len(summary) <= 600):

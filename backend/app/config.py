@@ -107,6 +107,8 @@ AI_PROVIDER_ORDER = [
     if p.strip()
 ]
 AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "30"))
+# Mientras la persona espera su PDF: si la IA tarda mas, sale sin ella.
+AI_CV_TIMEOUT_SECONDS = int(os.getenv("AI_CV_TIMEOUT_SECONDS", "12"))
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 OPENAI_COMPAT_BASE_URL = os.getenv(
     "OPENAI_COMPAT_BASE_URL", "https://api.openai.com/v1"

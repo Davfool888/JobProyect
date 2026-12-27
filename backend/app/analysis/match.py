@@ -324,7 +324,9 @@ def score(job, person: Person) -> dict:
             reasons.append(
                 f"Pide {required:g} años y tienes {person.years:g}.")
         else:
-            reasons.append(f"Cumples los {required:g} años que pide.")
+            reasons.append(
+                "Cumples el año de experiencia que pide." if required == 1
+                else f"Cumples los {required:g} años que pide.")
 
     place = _city(_get(job, "location"))
     if _remote(job) and person.accepts_remote:

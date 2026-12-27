@@ -99,6 +99,16 @@ def _content_terms(content: dict) -> dict[str, list[str]]:
     return out
 
 
+def page_count(pdf_path) -> int:
+    """Solo las paginas: sacar el texto cuesta mucho mas."""
+    from pypdf import PdfReader
+
+    try:
+        return len(PdfReader(str(pdf_path)).pages)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def _pdf_facts(pdf_path) -> dict:
     """Paginas + texto extraible (0 paginas si ilegible)."""
     facts: dict = {"pages": 0, "chars": 0, "readable": False, "text": "",

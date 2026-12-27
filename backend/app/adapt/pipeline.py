@@ -203,11 +203,14 @@ def stage_llm(content: dict, matching: dict, pdf_config: dict,
     """
     from app.adapt import llm, rewrite as adapt_rewrite
     from app.ai import user_llm
+    from app.config import AI_CV_TIMEOUT_SECONDS
 
     llm_info: dict = {"path": "deterministic", "provider": "none"}
     user_client = None
     try:
         user_client = user_llm.for_user(db, uid, preferred_provider)
+        if user_client is not None:
+            user_client.timeout = AI_CV_TIMEOUT_SECONDS
     except Exception:  # noqa: BLE001
         user_client = None
     if user_client is not None:
@@ -246,9 +249,9 @@ def stage_llm(content: dict, matching: dict, pdf_config: dict,
         except Exception:  # noqa: BLE001
             user_client = None
             adapted_bullets = {}
-            polished = llm.polish_summary(
-                content.get("summary", ""), content.get("target_role", ""),
-                matching.get("matched_skills") or [])
+            # Ya se espero a la IA una vez: no se espera a otra.
+            polished = {"summary": str(content.get("summary") or "").strip(),
+                        "provider": "none"}
     else:
         adapted_bullets = {}
         polished = llm.polish_summary(
@@ -419,7 +422,7 @@ def stage_audit(content: dict, profile: dict, offer: dict,
     final, config = content, pdf_config
     compact = dict(pdf_config, compact_mode=True)
     if max_pages > 0 and \
-            adapt_audit._pdf_facts(pdf_path)["pages"] > max_pages:
+            adapt_audit.page_count(pdf_path) > max_pages:
         less = selector.tighten(content, vacancy or {}, 1)
         least = selector.tighten(content, vacancy or {}, 2)
         for option, option_config in ((less, pdf_config), (less, compact),
@@ -431,7 +434,7 @@ def stage_audit(content: dict, profile: dict, offer: dict,
             except (ValueError, pdf.PdfError):
                 break
             html_text, final, config = retry, option, option_config
-            if adapt_audit._pdf_facts(pdf_path)["pages"] <= max_pages:
+            if adapt_audit.page_count(pdf_path) <= max_pages:
                 break
         if final is not content:
             content.update(final)
@@ -446,7 +449,7 @@ def stage_audit(content: dict, profile: dict, offer: dict,
         try:
             retry = html_renderer.render_cv_html(content, offer, compact)
             pdf.html_to_pdf(retry, spare)
-            if adapt_audit._pdf_facts(spare)["pages"] < facts["pages"]:
+            if adapt_audit.page_count(spare) < facts["pages"]:
                 spare.replace(pdf_path)
                 html_text, config = retry, compact
         except (ValueError, OSError, pdf.PdfError):

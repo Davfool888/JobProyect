@@ -83,8 +83,8 @@ def browse(db, uid, email, view="all", q="", source="", search_id="",
     from app.services.job_service import visible_jobs
 
     config, own = _config(db, uid, email)
-    jobs = matching.apply(
-        visible_jobs(db, uid, email), matching.person_for(db, uid, email))
+    person = matching.person_for(db, uid, email)
+    jobs = matching.apply(visible_jobs(db, uid, email), person)
     own_ids = {str(p["id"]) for p in own}
 
     counts: Counter = Counter()
@@ -154,7 +154,7 @@ def browse(db, uid, email, view="all", q="", source="", search_id="",
         "total": len(rows), "page": page, "page_size": page_size,
         "counts": dict(counts),
         "sources": sorted({j.source for j in jobs if j.source}),
-        "has_profile": not matching.person_for(db, uid, email).is_empty,
+        "has_profile": not person.is_empty,
     }
 
 

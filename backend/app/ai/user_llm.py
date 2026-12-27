@@ -10,6 +10,7 @@ por aqui y no se tocan.
 from __future__ import annotations
 
 import logging
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,8 @@ class UserLLMError(Exception):
 class UserLLM:
     """Cliente con las keys de un usuario. `provider_used` informa."""
 
-    def __init__(self, db, uid: str, preferred: str | None = None):
+    def __init__(self, db, uid: str, preferred: str | None = None,
+                 timeout: int | None = None):
         from app.ai import user_providers as providers
 
         if preferred is not None:
@@ -33,6 +35,7 @@ class UserLLM:
         self._db = db
         self._uid = uid
         self._preferred = preferred
+        self.timeout = timeout
         self.provider_used: str | None = None
 
     def _ordered(self) -> list[str]:
@@ -48,7 +51,9 @@ class UserLLM:
         return configured
 
     def generate(self, system: str, user: str) -> str:
-        """Texto del primer proveedor que responda (con fallback)."""
+        """Texto del primer proveedor que responda (con fallback).
+
+        `timeout` es el total: si el primero lo agota, no se prueba otro."""
         from app.ai import user_providers as providers
         from app.config import AI_TIMEOUT_SECONDS
         from app.services import ai_keys
@@ -57,13 +62,17 @@ class UserLLM:
         if not ordered:
             raise UserLLMError("Sin proveedores configurados.")
         attempts: list[dict] = []
+        total = self.timeout or AI_TIMEOUT_SECONDS
+        started = time.monotonic()
         for pid in ordered:
+            if self.timeout and time.monotonic() - started > total * 0.7:
+                break
             key = ai_keys.get_key(self._db, self._uid, pid)
             if not key:
                 continue
             try:
                 text = providers.SUPPORTED[pid].complete(
-                    system, user, key, AI_TIMEOUT_SECONDS)
+                    system, user, key, total)
                 ai_keys.record_result(self._db, self._uid, pid, True)
                 self.provider_used = pid
                 return text
@@ -93,13 +102,13 @@ class UserLLM:
             return False
 
 
-def for_user(db, uid: str | None,
-             preferred: str | None = None) -> UserLLM | None:
+def for_user(db, uid: str | None, preferred: str | None = None,
+             timeout: int | None = None) -> UserLLM | None:
     """None si el usuario no tiene keys (flujo deterministico local)."""
     if not uid:
         return None
     try:
-        client = UserLLM(db, uid, preferred)
+        client = UserLLM(db, uid, preferred, timeout)
     except ValueError:
         return None
     if preferred and not client.has_providers():
