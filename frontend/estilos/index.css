@@ -6,6 +6,7 @@
    layout      menú, página y entrada
    pages       lo propio de cada página
    motion      animaciones y transiciones
+   perfil      los pasos y la cinta de Mi perfil
    ============================================================ */
 @import "./tokens.css";
 @import "./base.css";
@@ -13,3 +14,4 @@
 @import "./layout.css";
 @import "./pages.css";
 @import "./motion.css";
+@import "./perfil.css";

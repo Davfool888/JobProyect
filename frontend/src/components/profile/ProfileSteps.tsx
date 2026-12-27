@@ -1,10 +1,11 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
   ArrowRight,
   Briefcase,
   Check,
+  Circle,
   GraduationCap,
   PartyPopper,
   Plus,
@@ -12,6 +13,14 @@ import {
   Target,
   UserRound,
 } from "lucide-react";
+import {
+  jobHints,
+  reviewProfile,
+  summaryHints,
+  type Gap,
+  type Hint,
+} from "../../utils/profileReview";
+import { skillsForRoles } from "../../utils/roleSkills";
 import { SKILLS } from "../../utils/skills";
 import type {
   LanguageEntry,
@@ -22,6 +31,7 @@ import type {
 import { SuggestInput } from "../forms/SuggestInput";
 import { ChoiceChips, TermInput } from "../ui";
 import { DateInput, EntryCard } from "./fields";
+import { ProfileGuide } from "./ProfileGuide";
 
 type RichPart = Pick<
   RichProfile,
@@ -50,16 +60,6 @@ interface Props {
   setLanguages: (next: LanguageEntry[]) => void;
 }
 
-const COMMON_SKILLS = [
-  "Excel",
-  "Atención al cliente",
-  "Ventas",
-  "Trabajo en equipo",
-  "Word",
-  "SAP",
-  "Power BI",
-  "SQL",
-];
 const LANGUAGES = ["Inglés", "Portugués", "Francés", "Alemán", "Italiano"];
 const LEVELS: Array<[string, string]> = [
   ["A1", "A1 · Principiante"],
@@ -80,6 +80,12 @@ const YEARS: Array<[number, string]> = [
   [10, "10 años"],
 ];
 
+const STUDY_STATUS: Array<[string, string]> = [
+  ["finished", "Terminado"],
+  ["in_progress", "En curso"],
+  ["abandoned", "Sin terminar"],
+];
+
 const newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 const blank = () => ({
   id: newId(),
@@ -92,46 +98,11 @@ const blank = () => ({
 const change = <T,>(items: T[], index: number, patch: Partial<T>): T[] =>
   items.map((item, i) => (i === index ? { ...item, ...patch } : item));
 
-/** Lo que falta en cada paso para una buena hoja de vida. */
-function missingBySteps(p: Props): string[][] {
-  const { current: c, rich, experiences, education } = p;
-  const need = (ok: unknown, text: string) => (ok ? [] : [text]);
-  const noExperience = rich.years_experience === 0 && !experiences.length;
-  return [
-    [
-      ...need(c.target_roles?.length, "un cargo"),
-      ...need(rich.technical_skills.length >= 3, "tres habilidades"),
-      ...need(rich.years_experience !== null, "tus años de experiencia"),
-    ],
-    [
-      ...need(c.full_name?.trim(), "tu nombre"),
-      ...need(c.title?.trim(), "tu título profesional"),
-      ...need(c.email?.trim(), "tu correo"),
-      ...need(c.phone?.trim(), "tu celular"),
-    ],
-    noExperience
-      ? []
-      : [
-          ...need(experiences.length, "tu último trabajo"),
-          ...need(
-            experiences.every((e) => e.company?.trim()),
-            "la empresa",
-          ),
-          ...need(
-            experiences.every((e) => e.start_date),
-            "las fechas",
-          ),
-        ],
-    [
-      ...need(education.length, "un estudio"),
-      ...need(
-        education.every((e) => e.institution?.trim()),
-        "la institución",
-      ),
-    ],
-    need(rich.professional_summary.trim(), "tu resumen"),
-  ];
-}
+/** 3200000 → 3.200.000; lo que no sea un número queda como está. */
+const money = (value: string | number | null | undefined) => {
+  const text = String(value ?? "");
+  return /^\d+$/.test(text) ? Number(text).toLocaleString("es-CO") : text;
+};
 
 const STEPS = [
   { label: "Qué buscas", icon: Target },
@@ -147,6 +118,21 @@ function Heading({ title, hint }: { title: string; hint: string }) {
       <h2>{title}</h2>
       <p>{hint}</p>
     </header>
+  );
+}
+
+/** Qué le suma al texto, marcado mientras se escribe. */
+function Hints({ items }: { items: Hint[] }) {
+  return (
+    <ul className="hints">
+      {items.map(({ label, ok }) => (
+        <li key={label} className={ok ? "ok" : ""}>
+          {ok ? <Check size={13} /> : <Circle size={11} />}
+          <span>{label[0].toUpperCase() + label.slice(1)}</span>
+          {ok && <span className="sr-only">(listo)</span>}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -173,9 +159,22 @@ export function ProfileSteps(props: Props) {
   const top = useRef<HTMLFormElement>(null);
   const [back, setBack] = useState(false);
 
-  const missing = missingBySteps(props);
-  const done = missing.filter((m) => m.length === 0).length;
-  const percent = Math.round((100 * done) / STEPS.length);
+  // Campo al que llevó la cinta; `n` permite volver al mismo.
+  const [aim, setAim] = useState<{ at: string; entry?: string; n: number }>();
+
+  const { percent, gaps } = reviewProfile(current, {
+    ...rich,
+    experience: experiences,
+    education,
+    languages,
+  });
+  const lacks = (at: number) =>
+    gaps.filter((g) => g.step === at && g.kind === "missing").length;
+  const complete = !gaps.some((g) => g.kind === "missing");
+  const pendingIn = (id: string | undefined) => {
+    const count = gaps.filter((g) => g.entry && g.entry === id).length;
+    return count ? "Por completar" : undefined;
+  };
   const last = step === STEPS.length - 1;
 
   const go = (next: number) => {
@@ -183,6 +182,55 @@ export function ProfileSteps(props: Props) {
     onStep(next);
     top.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
+  const addJob = () => {
+    const entry = { ...blank(), title: "", company: "", is_current: false };
+    setExperiences([...experiences, entry]);
+    return entry.id;
+  };
+  const addStudy = () => {
+    const entry = { ...blank(), degree: "", institution: "" };
+    setEducation([...education, entry]);
+    return entry.id;
+  };
+
+  const goTo = ({ step: to, at, entry }: Gap) => {
+    if (to !== step) {
+      setBack(to < step);
+      onStep(to);
+    }
+    const next =
+      at === "job-new"
+        ? { at: "title", entry: addJob() }
+        : at === "study-new"
+          ? { at: "degree", entry: addStudy() }
+          : { at, entry };
+    setAim((last) => ({ ...next, n: (last?.n ?? 0) + 1 }));
+  };
+  useEffect(() => {
+    if (!aim) return;
+    const box = aim.entry
+      ? top.current?.querySelector(`[data-entry="${CSS.escape(aim.entry)}"]`)
+      : top.current;
+    const field = box?.querySelector<HTMLElement>(`[data-at="${aim.at}"]`);
+    if (!field) return;
+    const more = field.closest("details");
+    if (more) more.open = true;
+    field.scrollIntoView({ block: "center", behavior: "smooth" });
+    field
+      .querySelector<HTMLElement>("input, textarea, button.pick")
+      ?.focus({ preventScroll: true });
+    field.classList.add("aimed");
+    const timer = setTimeout(() => field.classList.remove("aimed"), 1800);
+    return () => {
+      clearTimeout(timer);
+      field.classList.remove("aimed");
+    };
+  }, [aim]);
+  /** La tarjeta a la que se llega se vuelve a montar, ya abierta. */
+  const cardKey = (id: string | undefined) =>
+    aim?.entry && aim.entry === id ? `${id}-${aim.n}` : id;
+  const aimed = (id: string | undefined) => !!id && aim?.entry === id;
+
   const advance = async () => {
     if (dirty && !(await submit())) return;
     if (!last) go(step + 1);
@@ -194,7 +242,7 @@ export function ProfileSteps(props: Props) {
         title="¿Qué trabajo buscas?"
         hint="Con esto calculamos tu coincidencia con cada oferta."
       />
-      <div className="field">
+      <div className="field" data-at="roles">
         <label>Cargos que te interesan</label>
         <TermInput
           label="Agregar cargo"
@@ -204,18 +252,21 @@ export function ProfileSteps(props: Props) {
           placeholder="Escribe un cargo y presiona Enter"
         />
       </div>
-      <div className="field">
+      <div className="field" data-at="skills">
         <label>Tus habilidades</label>
         <TermInput
           label="Agregar habilidad"
           values={rich.technical_skills}
           onChange={(technical_skills) => setRich({ technical_skills })}
           suggestions={SKILLS}
-          quick={COMMON_SKILLS}
+          quick={skillsForRoles([
+            ...(current.target_roles ?? []),
+            current.title ?? "",
+          ])}
           placeholder="Escribe otra o toca una de abajo"
         />
       </div>
-      <div className="field">
+      <div className="field" data-at="years">
         <label>Años de experiencia</label>
         <ChoiceChips
           label="Años de experiencia"
@@ -245,13 +296,15 @@ export function ProfileSteps(props: Props) {
           />
         </ChoiceChips>
       </div>
-      <label className="field-short">
+      <label className="field-short" data-at="salary">
         ¿Cuánto quieres ganar al mes? <small>(opcional)</small>
         <input
           className="input"
           inputMode="numeric"
-          value={current.min_salary ?? ""}
-          onChange={(e) => set({ min_salary: e.target.value })}
+          value={money(current.min_salary)}
+          onChange={(e) =>
+            set({ min_salary: money(e.target.value.replace(/\D/g, "")) })
+          }
           placeholder="3.000.000"
         />
       </label>
@@ -262,7 +315,7 @@ export function ProfileSteps(props: Props) {
         hint="Va en la parte de arriba de tu hoja de vida."
       />
       <div className="form-grid">
-        <label>
+        <label data-at="full_name">
           Nombre completo
           <input
             className="input"
@@ -271,7 +324,7 @@ export function ProfileSteps(props: Props) {
             onChange={(e) => set({ full_name: e.target.value })}
           />
         </label>
-        <label>
+        <label data-at="title">
           Título profesional
           <SuggestInput
             value={current.title}
@@ -280,7 +333,7 @@ export function ProfileSteps(props: Props) {
             placeholder="Analista de datos"
           />
         </label>
-        <label>
+        <label data-at="email">
           Correo
           <input
             className="input"
@@ -291,7 +344,7 @@ export function ProfileSteps(props: Props) {
             placeholder="usuario@ejemplo.com"
           />
         </label>
-        <label>
+        <label data-at="phone">
           Celular
           <input
             className="input"
@@ -302,7 +355,7 @@ export function ProfileSteps(props: Props) {
             placeholder="+57 3XX XXX XXXX"
           />
         </label>
-        <label>
+        <label data-at="location">
           Ciudad
           <SuggestInput
             value={current.location ?? ""}
@@ -346,16 +399,18 @@ export function ProfileSteps(props: Props) {
           setExperiences(change(experiences, i, patch));
         return (
           <EntryCard
-            key={exp.id}
+            key={cardKey(exp.id)}
+            id={exp.id}
+            badge={pendingIn(exp.id)}
             title={exp.title || `Trabajo ${i + 1}`}
             subtitle={exp.company}
             onRemove={() =>
               setExperiences(experiences.filter((_, at) => at !== i))
             }
-            defaultOpen={!exp.title}
+            defaultOpen={!exp.title || aimed(exp.id)}
           >
             <div className="form-grid">
-              <label>
+              <label data-at="title">
                 Cargo
                 <SuggestInput
                   value={exp.title ?? ""}
@@ -364,7 +419,7 @@ export function ProfileSteps(props: Props) {
                   placeholder="Auxiliar de nómina"
                 />
               </label>
-              <label>
+              <label data-at="company">
                 Empresa
                 <input
                   className="input"
@@ -372,7 +427,7 @@ export function ProfileSteps(props: Props) {
                   onChange={(e) => edit({ company: e.target.value })}
                 />
               </label>
-              <div className="field">
+              <div className="field" data-at="start">
                 <label>Desde</label>
                 <DateInput
                   month
@@ -380,7 +435,7 @@ export function ProfileSteps(props: Props) {
                   onChange={(start_date) => edit({ start_date })}
                 />
               </div>
-              <div className="field">
+              <div className="field" data-at="end">
                 <label>Hasta</label>
                 {exp.is_current ? (
                   <p className="now-pill">Actualidad</p>
@@ -405,7 +460,7 @@ export function ProfileSteps(props: Props) {
                   Trabajo aquí ahora
                 </label>
               </div>
-              <label className="span-2">
+              <label className="span-2" data-at="description">
                 ¿Qué hacías?
                 <textarea
                   className="textarea"
@@ -414,21 +469,13 @@ export function ProfileSteps(props: Props) {
                   onChange={(e) => edit({ description: e.target.value })}
                   placeholder="Tus tareas y logros. Los números ayudan: «atendí 40 clientes al día»."
                 />
+                <Hints items={jobHints(exp, rich.technical_skills)} />
               </label>
             </div>
           </EntryCard>
         );
       })}
-      <AddButton
-        onClick={() =>
-          setExperiences([
-            ...experiences,
-            { ...blank(), title: "", company: "", is_current: false },
-          ])
-        }
-      >
-        Agregar un trabajo
-      </AddButton>
+      <AddButton onClick={addJob}>Agregar un trabajo</AddButton>
     </>,
     <>
       <Heading
@@ -440,14 +487,16 @@ export function ProfileSteps(props: Props) {
           setEducation(change(education, i, patch));
         return (
           <EntryCard
-            key={edu.id}
+            key={cardKey(edu.id)}
+            id={edu.id}
+            badge={pendingIn(edu.id)}
             title={edu.degree || `Estudio ${i + 1}`}
             subtitle={edu.institution}
             onRemove={() => setEducation(education.filter((_, at) => at !== i))}
-            defaultOpen={!edu.degree}
+            defaultOpen={!edu.degree || aimed(edu.id)}
           >
             <div className="form-grid">
-              <label>
+              <label data-at="degree">
                 Título o programa
                 <input
                   className="input"
@@ -456,7 +505,7 @@ export function ProfileSteps(props: Props) {
                   placeholder="Técnico en sistemas"
                 />
               </label>
-              <label>
+              <label data-at="institution">
                 Institución
                 <input
                   className="input"
@@ -465,7 +514,16 @@ export function ProfileSteps(props: Props) {
                   placeholder="SENA, universidad, colegio…"
                 />
               </label>
-              <div className="field">
+              <div className="field span-2" data-at="status">
+                <label>¿Ya lo terminaste?</label>
+                <ChoiceChips
+                  label={`Estado de ${edu.degree || "este estudio"}`}
+                  value={edu.status ?? null}
+                  options={STUDY_STATUS}
+                  onChange={(status) => edit({ status })}
+                />
+              </div>
+              <div className="field" data-at="start">
                 <label>Desde</label>
                 <DateInput
                   month
@@ -473,7 +531,7 @@ export function ProfileSteps(props: Props) {
                   onChange={(start_date) => edit({ start_date })}
                 />
               </div>
-              <div className="field">
+              <div className="field" data-at="end">
                 <label>Hasta</label>
                 <DateInput
                   month
@@ -494,23 +552,14 @@ export function ProfileSteps(props: Props) {
           </EntryCard>
         );
       })}
-      <AddButton
-        onClick={() =>
-          setEducation([
-            ...education,
-            { ...blank(), degree: "", institution: "" },
-          ])
-        }
-      >
-        Agregar un estudio
-      </AddButton>
+      <AddButton onClick={addStudy}>Agregar un estudio</AddButton>
     </>,
     <>
       <Heading
         title="El toque final"
         hint="Un buen resumen es lo primero que leen de ti."
       />
-      <label>
+      <label data-at="summary">
         Resumen profesional
         <textarea
           className="textarea"
@@ -518,6 +567,13 @@ export function ProfileSteps(props: Props) {
           value={rich.professional_summary}
           onChange={(e) => setRich({ professional_summary: e.target.value })}
           placeholder="Quién eres y qué sabes hacer, en tres o cuatro frases."
+        />
+        <Hints
+          items={summaryHints(
+            rich.professional_summary,
+            rich.technical_skills,
+            rich.years_experience,
+          )}
         />
       </label>
       <h3 className="wizard-sub">Idiomas</h3>
@@ -527,13 +583,14 @@ export function ProfileSteps(props: Props) {
         const name = lang.language_label || lang.language || `Idioma ${i + 1}`;
         return (
           <EntryCard
-            key={lang.id}
+            key={cardKey(lang.id)}
+            id={lang.id}
             title={name}
             subtitle={LEVELS.find(([id]) => id === lang.level)?.[1]}
             onRemove={() => setLanguages(languages.filter((_, at) => at !== i))}
-            defaultOpen={!lang.level}
+            defaultOpen={!lang.level || aimed(lang.id)}
           >
-            <div className="field">
+            <div className="field" data-at="level">
               <label>¿Qué nivel tienes de verdad?</label>
               <ChoiceChips
                 label={`Nivel de ${name}`}
@@ -553,7 +610,7 @@ export function ProfileSteps(props: Props) {
           </EntryCard>
         );
       })}
-      <div className="chips-row">
+      <div className="chips-row" data-at="languages">
         {LANGUAGES.filter(
           (l) => !languages.some((x) => x.language_label === l),
         ).map((label) => (
@@ -592,7 +649,7 @@ export function ProfileSteps(props: Props) {
               ["portfolio", "Portafolio", "https://miportafolio.com"],
             ] as const
           ).map(([key, label, placeholder]) => (
-            <label key={key}>
+            <label key={key} data-at={key}>
               {label}
               <input
                 className="input"
@@ -608,102 +665,95 @@ export function ProfileSteps(props: Props) {
   ];
 
   return (
-    <form
-      ref={top}
-      className="card wizard"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void advance();
-      }}
-    >
-      <div className="wizard-progress">
-        <div
-          className="wizard-bar"
-          role="progressbar"
-          aria-label="Perfil completo"
-          aria-valuenow={percent}
-          aria-valuemin={0}
-          aria-valuemax={100}
-        >
-          <span style={{ transform: `scaleX(${percent / 100})` }} />
-        </div>
-        <strong>{percent} %</strong>
-      </div>
-      <ol className="wizard-steps">
-        {STEPS.map(({ label, icon: Icon }, i) => {
-          const ready = missing[i].length === 0;
-          return (
-            <li key={label}>
-              <button
-                type="button"
-                className={ready ? "ready" : ""}
-                aria-current={i === step ? "step" : undefined}
-                onClick={() => go(i)}
-              >
-                <span className="wizard-dot">
-                  {ready && i !== step ? (
-                    <Check size={17} />
-                  ) : (
-                    <Icon size={17} />
-                  )}
-                </span>
-                <span className="wizard-label">{label}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+    <div className="profile-grid">
+      <form
+        ref={top}
+        className="card wizard"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void advance();
+        }}
+      >
+        <ol className="wizard-steps">
+          {STEPS.map(({ label, icon: Icon }, i) => {
+            const ready = lacks(i) === 0;
+            return (
+              <li key={label}>
+                <button
+                  type="button"
+                  className={ready ? "ready" : ""}
+                  aria-current={i === step ? "step" : undefined}
+                  onClick={() => go(i)}
+                >
+                  <span className="wizard-dot">
+                    {ready && i !== step ? (
+                      <Check size={17} />
+                    ) : (
+                      <Icon size={17} />
+                    )}
+                  </span>
+                  <span className="wizard-label">{label}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
 
-      <div key={step} className={`wizard-panel${back ? " from-left" : ""}`}>
-        {panels[step]}
-        {last && done === STEPS.length && !dirty && (
-          <div className="wizard-done">
-            <PartyPopper />
-            <div>
-              <strong>Tu perfil está completo</strong>
-              <p>Ya puedes generar una hoja de vida para cada oferta.</p>
+        <div key={step} className={`wizard-panel${back ? " from-left" : ""}`}>
+          {panels[step]}
+          {last && complete && !dirty && (
+            <div className="wizard-done">
+              <PartyPopper />
+              <div>
+                <strong>Tu perfil está completo</strong>
+                <p>Ya puedes generar una hoja de vida para cada oferta.</p>
+              </div>
+              <Link className="btn btn-success" to="/descubrir">
+                Ver ofertas <ArrowRight />
+              </Link>
             </div>
-            <Link className="btn btn-success" to="/descubrir">
-              Ver ofertas <ArrowRight />
-            </Link>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
 
-      {props.saveError && (
-        <p className="alert-error" role="alert">
-          {props.saveError}
-        </p>
-      )}
-      <footer className="wizard-foot">
-        {step > 0 && (
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={() => go(step - 1)}
-          >
-            <ArrowLeft /> Atrás
-          </button>
+        {props.saveError && (
+          <p className="alert-error" role="alert">
+            {props.saveError}
+          </p>
         )}
-        <span className="wizard-missing">
-          {missing[step].length > 0 && `Falta ${missing[step].join(", ")}.`}
-        </span>
-        <button
-          className="btn btn-primary"
-          disabled={saving || (last && !dirty)}
-        >
-          {saving
-            ? "Guardando…"
-            : last
-              ? dirty
-                ? "Guardar"
-                : "Guardado"
-              : dirty
-                ? "Guardar y seguir"
-                : "Seguir"}
-          {!saving && !last && <ArrowRight />}
-        </button>
-      </footer>
-    </form>
+        <footer className="wizard-foot">
+          {step > 0 && (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => go(step - 1)}
+            >
+              <ArrowLeft /> Atrás
+            </button>
+          )}
+          <span className="wizard-missing">
+            {lacks(step) > 0 &&
+              (lacks(step) === 1
+                ? "Falta 1 cosa en este paso."
+                : `Faltan ${lacks(step)} cosas en este paso.`)}
+          </span>
+          <button
+            className="btn btn-primary"
+            disabled={saving || (last && !dirty)}
+          >
+            {saving
+              ? "Guardando…"
+              : last
+                ? dirty
+                  ? "Guardar"
+                  : "Guardado"
+                : dirty
+                  ? "Guardar y seguir"
+                  : "Seguir"}
+            {!saving && !last && <ArrowRight />}
+          </button>
+        </footer>
+      </form>
+      <ProfileGuide percent={percent} gaps={gaps} onPick={goTo} />
+    </div>
   );
 }

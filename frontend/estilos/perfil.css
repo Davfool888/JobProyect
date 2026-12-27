@@ -1,0 +1,267 @@
+/* Mi perfil: los pasos a la izquierda y la cinta de pendientes a la
+   derecha. En pantallas angostas la cinta va arriba, plegada. */
+.content:has(.profile-grid) {
+  max-width: 1200px;
+}
+
+.profile-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 316px;
+  align-items: start;
+  gap: var(--space-5);
+}
+
+.profile-grid > .card {
+  margin: 0;
+}
+
+.profile-grid .wizard {
+  max-width: none;
+}
+
+.profile-grid .wizard-steps {
+  margin-top: 0;
+}
+
+.guide {
+  position: sticky;
+  top: var(--space-5);
+  max-height: calc(100dvh - 2 * var(--space-5));
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.guide-head {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+
+.guide-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.guide-head .wizard-bar {
+  display: block;
+  flex: none;
+}
+
+.guide-status {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.guide-group {
+  margin-top: var(--space-5);
+}
+
+.guide-group h3 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.guide-group h3 span {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--neutral-soft);
+}
+
+.guide-missing h3 span {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.guide-precise h3 span {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.guide-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guide-group li + li {
+  border-top: 1px solid var(--border-soft);
+}
+
+.guide-group li button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 10px 8px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.guide-group li button:hover {
+  background: var(--surface-2);
+}
+
+.guide-group li svg {
+  flex-shrink: 0;
+  color: var(--text-faint);
+}
+
+.guide-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.guide-text strong,
+.guide-text small {
+  display: block;
+  line-height: 1.35;
+}
+
+.guide-text strong {
+  font-size: var(--font-size-sm);
+}
+
+.guide-text small {
+  margin-top: 2px;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.guide-gain {
+  flex-shrink: 0;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--success);
+}
+
+[data-theme="dark"] .guide-gain {
+  color: var(--match-high);
+}
+
+.guide-ready {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-4) 0 0;
+  font-size: var(--font-size-sm);
+}
+
+.guide-ready svg {
+  flex-shrink: 0;
+  color: var(--match-high);
+}
+
+/* El aviso queda a la altura del botón Eliminar */
+.wizard .entry-head .card-sub {
+  margin: 0;
+}
+
+.wizard label > .textarea + .hints {
+  margin-top: 6px;
+}
+
+/* Lo que le suma a un texto, marcado mientras se escribe */
+.hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.hints li {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.hints li::first-letter {
+  text-transform: uppercase;
+}
+
+.hints .ok {
+  color: var(--success);
+}
+
+[data-theme="dark"] .hints .ok {
+  color: var(--match-high);
+}
+
+/* El campo al que llevó la cinta */
+.aimed {
+  border-radius: var(--radius-sm);
+  animation: aimed 1.8s ease-out;
+}
+
+@keyframes aimed {
+  0%,
+  45% {
+    box-shadow: 0 0 0 6px var(--primary-soft);
+    background: var(--primary-soft);
+  }
+}
+
+@media (min-width: 1181px) {
+  .guide-head {
+    pointer-events: none;
+  }
+
+  .guide-top svg {
+    display: none;
+  }
+}
+
+@media (max-width: 1180px) {
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guide {
+    position: static;
+    order: -1;
+    max-height: none;
+  }
+
+  .guide-head {
+    cursor: pointer;
+  }
+
+  .guide-top svg {
+    transition: transform var(--transition-fast);
+  }
+
+  .guide.open .guide-top svg {
+    transform: rotate(180deg);
+  }
+
+  .guide:not(.open) .guide-body {
+    display: none;
+  }
+}

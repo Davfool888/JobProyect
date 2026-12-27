@@ -380,6 +380,7 @@ export function TagInput({
 
 // Tarjeta colapsable reutilizable para entradas (experiencia, estudios...).
 export function EntryCard({
+  id,
   title,
   subtitle,
   badge,
@@ -387,6 +388,7 @@ export function EntryCard({
   children,
   defaultOpen = false,
 }: {
+  id?: string;
   title: string;
   subtitle?: string;
   badge?: string;
@@ -396,7 +398,7 @@ export function EntryCard({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="entry">
+    <div className="entry" data-entry={id}>
       <div className="entry-head">
         <button
           type="button"
