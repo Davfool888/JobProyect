@@ -97,6 +97,11 @@ def ensure_columns():
                     text("ALTER TABLE search_profiles "
                          "ADD COLUMN max_age_days INTEGER NOT NULL DEFAULT 0")
                 )
+            if "auto_prepare" not in existing_sp:
+                conn.execute(
+                    text("ALTER TABLE search_profiles "
+                         "ADD COLUMN auto_prepare INTEGER NOT NULL DEFAULT 0")
+                )
             if "owner_uid" not in existing_sp:
                 conn.execute(
                     text("ALTER TABLE search_profiles "

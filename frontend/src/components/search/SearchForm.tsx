@@ -20,6 +20,13 @@ const UNITS = [
   { minutes: 1440, label: "días" },
 ];
 
+const PREPARE: Array<[number, string]> = [
+  [0, "No"],
+  [60, "Desde 60 %"],
+  [70, "Desde 70 %"],
+  [80, "Desde 80 %"],
+];
+
 const MODALITIES: Array<[string, string]> = [
   ["", "Cualquiera"],
   ["Presencial", "Presencial"],
@@ -37,6 +44,7 @@ const NEW: Partial<SearchProfile> = {
   active: true,
   frequency_minutes: 360,
   max_age_days: 7,
+  auto_prepare: 0,
   seniority: null,
   experience_years: null,
   salary_min_cop: null,
@@ -92,6 +100,7 @@ export function SearchForm({
         active: form.active,
         frequency_minutes: frequency,
         max_age_days: form.max_age_days,
+        auto_prepare: form.auto_prepare,
         seniority: form.seniority,
         experience_years: form.experience_years,
         salary_min_cop: form.salary_min_cop,
@@ -200,6 +209,19 @@ export function SearchForm({
             label="Activa"
           />
         </div>
+      </div>
+      <div className="field">
+        <label>Preparar solas las mejores ofertas</label>
+        <ChoiceChips
+          label="Preparar solas las mejores ofertas"
+          value={form.auto_prepare ?? 0}
+          options={PREPARE}
+          onChange={(auto_prepare) => set({ auto_prepare: auto_prepare ?? 0 })}
+        />
+        <small className="muted">
+          Hasta 5 por búsqueda quedan en «Por enviar» con su PDF y sus
+          respuestas. No se envía nada sin ti.
+        </small>
       </div>
       <details className="more">
         <summary>Portales, fecha de publicación y nombre</summary>

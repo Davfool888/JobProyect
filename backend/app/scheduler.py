@@ -191,6 +191,14 @@ def run_profile(profile_id, *, db=None, uid: str | None = None, email: str | Non
             new_ids = _count_new(db, started_at, str(profile_id))
             summary["new"] = len(new_ids)
             summary["fit_filtered"] = dict(fit_discarded)
+            if profile.get("auto_prepare") and new_ids:
+                try:
+                    from app.services import applications
+
+                    summary["prepared"] = applications.prepare_best(
+                        db, uid, email, new_ids, profile["auto_prepare"])
+                except Exception as error:  # noqa: BLE001
+                    logger.warning("No se prepararon ofertas: %s", error)
             # Telegram (fase 1, solo avisos): ofertas nuevas al dueño.
             # Jamas rompe la busqueda: todo fallo queda en el resumen.
             try:

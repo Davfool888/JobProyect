@@ -1,18 +1,24 @@
-"""HTML -> PDF con Chromium headless via Playwright (FASE 7).
+"""HTML -> PDF de la hoja de vida.
 
-Servicio independiente: recibe HTML, devuelve un PDF A4 verificado.
-JavaScript apagado (el CV no lo necesita) y sin recursos externos.
+Servicio independiente: recibe HTML, devuelve un PDF A4 verificado, sin
+recursos externos. Lo hace WeasyPrint, que tarda decimas de segundo;
+abrir un navegador en el plan gratuito tomaba cerca de un minuto.
 
-Si Chromium no esta instalado (servidor nuevo), se dispara su
+Donde faltan las librerias de WeasyPrint (Pango, tipico en Windows) se
+usa Chromium headless via Playwright, con JavaScript apagado. Si
+tampoco esta instalado, se dispara su
 instalacion en segundo plano y se devuelve BROWSER_MISSING con
 instrucciones; el siguiente intento ya funciona.
 """
 from __future__ import annotations
 
+import logging
 import subprocess
 import sys
 import threading
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 class PdfError(RuntimeError):
@@ -80,6 +86,29 @@ def _browser_present() -> bool:
         return False
 
 
+def _light_engine():
+    """Funcion (html, ruta) con WeasyPrint, o None si aqui no se puede."""
+    try:
+        from weasyprint import HTML
+        from weasyprint.urls import URLFetcher
+    except (ImportError, OSError) as error:
+        logger.info("WeasyPrint no disponible: %s", str(error)[:120])
+        return None
+    # Sin protocolos permitidos: nada externo ni archivos del servidor.
+    fetcher = URLFetcher(allowed_protocols=())
+    return lambda html, out: HTML(
+        string=html, url_fetcher=fetcher).write_pdf(str(out))
+
+
+def warmup() -> None:
+    """Deja listo el motor sin frenar el arranque del servidor."""
+    def work() -> None:
+        if _light_engine() is None:
+            warmup_chromium()
+
+    threading.Thread(target=work, daemon=True).start()
+
+
 def warmup_chromium() -> bool:
     """Asegura Chromium al arrancar sin picos de memoria: solo verifica
     el archivo y, si falta, instala en fondo. Nunca lanza el navegador
@@ -120,7 +149,17 @@ def html_to_pdf(
             "Servidor ocupado generando otro PDF, reintenta en 1 minuto.",
         )
     try:
-        return _render_locked(html_text, out, timeout)
+        engine = _light_engine()
+        if engine is None:
+            return _render_locked(html_text, out, timeout)
+        try:
+            engine(html_text, out)
+        except Exception as error:  # noqa: BLE001
+            logger.exception("WeasyPrint no pudo crear el PDF")
+            raise PdfError(
+                "PDF_GENERATION_FAILED",
+                "No pudimos crear el PDF. Inténtalo de nuevo.") from error
+        return _verified(out)
     finally:
         _pdf_lock.release()
 
@@ -175,6 +214,10 @@ def _render_locked(html_text: str, out: Path, timeout: int) -> Path:
             "PDF_GENERATION_FAILED",
             f"No fue posible generar el PDF: {message[:200]}",
         ) from error
+    return _verified(out)
+
+
+def _verified(out: Path) -> Path:
     if not out.exists() or out.stat().st_size == 0:
         raise PdfError("PDF_EMPTY_FILE", "El PDF generado esta vacio.")
     with open(out, "rb") as handler:

@@ -189,13 +189,14 @@ export function ApplicationPanel({
     />
   );
 
-  const autoFill = async () => {
+  const autoFill = async (quiet = false) => {
     const before = app.pending_questions;
     setAnswering(true);
     try {
       const next = await autoAnswer(id);
       onChange(next);
       const filled = before - next.pending_questions;
+      if (quiet && !filled) return;
       toast(
         filled
           ? `Respondimos ${filled} con tu perfil. Revísalas antes de enviarlas.`
@@ -204,7 +205,7 @@ export function ApplicationPanel({
             : "Tu perfil no alcanza para responderlas. Con una clave de IA en Ajustes podemos redactar más.",
       );
     } catch (error) {
-      toast(errorText(error), { tone: "error" });
+      if (!quiet) toast(errorText(error), { tone: "error" });
     } finally {
       setAnswering(false);
     }
@@ -226,6 +227,17 @@ export function ApplicationPanel({
   // Una vez más al abrir: así se sabe si la oferta ya cerró en el portal.
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 4000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Al abrirla por primera vez se completa sola, sin tocar ningún botón.
+  const complete = useEffectEvent(() => {
+    if (isSent) return;
+    if (app.cv.status === "idle") void apply(rebuildCv(id));
+    if (app.pending_questions > 0 && !app.auto_answered) void autoFill(true);
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => complete(), 0);
     return () => window.clearTimeout(timer);
   }, []);
 

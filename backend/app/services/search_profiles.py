@@ -22,7 +22,7 @@ DEFAULT_SOURCES = ["computrabajo", "magneto", "linkedin"]
 PROFILE_FIELDS = (
     "name", "title", "location", "modality", "keywords", "sources",
     "active", "frequency_minutes", "max_age_days", "owner_uid", "is_demo",
-    "seniority", "experience_years", "salary_min_cop", "contract_types",
+    "auto_prepare", "seniority", "experience_years", "salary_min_cop", "contract_types",
     "blocked_companies", "blocked_keywords",
 )
 
@@ -78,6 +78,10 @@ def validate_profile_data(data: dict) -> dict:
     except (TypeError, ValueError):
         raise ValueError("max_age_days debe ser un entero (0 = sin limite).")
     max_age = max(0, min(max_age, MAX_AGE_DAYS_LIMIT))
+    try:
+        prepare = max(0, min(int(data.get("auto_prepare") or 0), 100))
+    except (TypeError, ValueError):
+        raise ValueError("auto_prepare debe ser un entero (0 = apagado).")
     owner = data.get("owner_uid")
     owner = str(owner).strip()[:128] or None if owner else None
     from app.services.search_config import validate_fit_fields
@@ -93,6 +97,7 @@ def validate_profile_data(data: dict) -> dict:
         "active": bool(data.get("active", True)),
         "frequency_minutes": frequency,
         "max_age_days": max_age,
+        "auto_prepare": prepare,
         "owner_uid": owner,
         "is_demo": 1 if data.get("is_demo") else 0,
         "seniority": fit["seniority"],
@@ -138,6 +143,7 @@ def _record_to_dict(record_id, data: dict) -> dict:
         "active": bool(data.get("active", True)),
         "frequency_minutes": int(data.get("frequency_minutes") or 10),
         "max_age_days": int(data.get("max_age_days") or 0),
+        "auto_prepare": int(data.get("auto_prepare") or 0),
         "owner_uid": data.get("owner_uid"),
         "is_demo": bool(data.get("is_demo")),
         "seniority": data.get("seniority"),
@@ -173,6 +179,7 @@ def _orm_to_dict(row: SearchProfile) -> dict:
         "sources": row.sources, "active": row.active,
         "frequency_minutes": row.frequency_minutes,
         "max_age_days": getattr(row, "max_age_days", 0) or 0,
+        "auto_prepare": getattr(row, "auto_prepare", 0) or 0,
         "owner_uid": getattr(row, "owner_uid", None),
         "is_demo": bool(getattr(row, "is_demo", 0)),
         "seniority": getattr(row, "seniority", None),
@@ -287,6 +294,7 @@ def update_profile(db: Session, profile_id, data: dict) -> dict | None:
     row.active = 1 if cleaned["active"] else 0
     row.frequency_minutes = cleaned["frequency_minutes"]
     row.max_age_days = cleaned["max_age_days"]
+    row.auto_prepare = cleaned["auto_prepare"]
     row.seniority = cleaned["seniority"]
     row.experience_years = cleaned["experience_years"]
     row.salary_min_cop = cleaned["salary_min_cop"]

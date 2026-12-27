@@ -13,6 +13,8 @@ export interface SearchProfile extends FitConfig {
   frequency_minutes: number;
   /** Antigüedad máxima en días. 0 = sin límite. */
   max_age_days: number;
+  /** Prepara solas las ofertas desde este porcentaje. 0 = apagado. */
+  auto_prepare: number;
   blocked_companies: string[];
   blocked_keywords: string[];
   last_run_at: string | null;

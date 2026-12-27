@@ -44,3 +44,4 @@ python-multipart==0.0.32
 pypdf==6.19.0
 playwright==1.63.0
 pyee==13.0.1
+weasyprint==70.0

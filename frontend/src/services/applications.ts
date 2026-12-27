@@ -46,6 +46,8 @@ export interface Application {
     report?: CvReport;
   };
   ai_available?: boolean;
+  /** Ya se intentó responder lo pendiente con el perfil. */
+  auto_answered?: boolean;
   events: Array<{ at: string; type: string; stage?: string }>;
 }
 
@@ -103,9 +105,11 @@ export const recordSent = async (id: string) =>
   (await api.post<Application>(at(id), null, { params: { sent: true } })).data;
 
 export const autoAnswer = async (id: string) =>
-  (await api.post<Application>(`${at(id)}/answers/auto`, null, {
-    timeout: 90000,
-  })).data;
+  (
+    await api.post<Application>(`${at(id)}/answers/auto`, null, {
+      timeout: 90000,
+    })
+  ).data;
 
 export const updateApplication = async (
   id: string,

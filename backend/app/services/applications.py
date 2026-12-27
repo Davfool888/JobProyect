@@ -72,7 +72,7 @@ def questions_from_text(description: str | None) -> list[dict]:
         text = "¿" + " ".join(raw.split()) + "?"
         # Ganchos publicitarios, no preguntas de seleccion.
         if re.search(r"(?i)est[aá]s? (buscando|list)|quieres|te gustar|"
-                     r"te apasiona|qu[eé] (te )?(ofrecemos|esperas|buscamos|"
+                     r"te apasiona|qu[eé] (te )?(\w+ )?(ofrecemos|esperas|buscamos|"
                      r"har[aá]s|necesitas)|por ?qu[eé] (trabajar|elegir|"
                      r"unirte)|c[oó]mo (postular|aplicar)|te interesa|"
                      r"te imaginas|cumples|eres t[uú]|sue[nñ]as|"
@@ -243,6 +243,26 @@ def start(db, uid, email, job, make_cv: bool = True,
     return public(db, app, uid, email)
 
 
+PREPARE_PER_RUN = 5
+
+
+def prepare_best(db, uid, email, job_ids, min_match: int) -> int:
+    """Deja listas (PDF y respuestas) las mejores ofertas nuevas de una
+    busqueda. No envia nada: quedan en "Por enviar"."""
+    from app.services import job_service as jobs
+    from app.services import matching
+
+    found = [job for job in (jobs.get_job_by_id(db, i) for i in job_ids)
+             if job is not None]
+    matching.apply(found, matching.person_for(db, uid, email))
+    best = sorted((job for job in found
+                   if (job.match_score or 0) >= min_match),
+                  key=lambda job: job.match_score, reverse=True)
+    for job in best[:PREPARE_PER_RUN]:
+        start(db, uid, email, job)
+    return len(best[:PREPARE_PER_RUN])
+
+
 def prepare_cv(db, uid, email, app: dict, force: bool = False) -> None:
     from app.adapt.jobs import get_adapt_status
     from app.adapt.jobs import prevalidate_adapt_job
@@ -356,10 +376,16 @@ def auto_answer(db, uid, email, job_id) -> dict | None:
         except (user_llm.UserLLMError, ValueError) as error:
             logger.warning("Borradores de respuestas: %s", error)
             drafts = {}
-        for question in left:
-            if drafts.get(question["id"]):
+        # La IA tarda: se relee para no pisar lo que la persona escribio.
+        app = user_store.get(
+            db, store_uid, "applications", str(job_id)) or app
+        _fill(app.get("questions") or [], person)
+        for question in app.get("questions") or []:
+            if drafts.get(question["id"]) \
+                    and not (question.get("answer") or "").strip():
                 question["answer"] = drafts[question["id"]]
                 question["auto"] = True
+    app["auto_answered"] = True
     _save(db, store_uid, app)
     return {**public(db, app, uid, email), "ai_available": bool(client)}
 

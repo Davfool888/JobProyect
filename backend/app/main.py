@@ -110,9 +110,9 @@ async def lifespan(app: FastAPI):
 
         start_scheduler()
         try:
-            from app.adapt.pdf import warmup_chromium
+            from app.adapt.pdf import warmup
 
-            warmup_chromium()
+            warmup()
         except Exception:  # noqa: BLE001
             pass
         # Webhook de Telegram (best-effort, nunca tumba el arranque).

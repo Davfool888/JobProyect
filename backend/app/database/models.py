@@ -327,6 +327,13 @@ class SearchProfile(Base):
         default=0,
     )
 
+    # Preparar solas las ofertas desde esta coincidencia. 0 = apagado.
+    auto_prepare = Column(
+        Integer,
+        nullable=False,
+        default=0,
+    )
+
     # --- Filtros de ajuste (fit) por perfil. None = hereda global. ---
     # Nivel profesional: trainee|junior|mid|senior (None = sin filtro).
     seniority = Column(
