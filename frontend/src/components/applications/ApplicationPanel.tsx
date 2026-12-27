@@ -27,7 +27,7 @@ import {
   type Application,
   type Question,
 } from "../../services/applications";
-import { canFill, handOver } from "../../services/extension";
+import { canFill, handOver, takesPdf } from "../../services/extension";
 import { sourceName } from "../../services/offers";
 import { shortDate } from "../../utils/format";
 import { PdfViewer } from "../PdfViewer";
@@ -484,7 +484,9 @@ export function ApplicationPanel({
             El último clic es tuyo, con tu cuenta de {portal}: la app no guarda
             tus contraseñas.{" "}
             {canFill(app.source)
-              ? "La extensión pone el PDF y las respuestas por ti."
+              ? takesPdf(app.source)
+                ? "La extensión pone el PDF y las respuestas por ti."
+                : `La extensión pone las respuestas por ti. La empresa verá tu perfil de ${portal}, no el PDF.`
               : "Sube el PDF, pega tus respuestas y vuelve para marcarla como enviada."}
           </p>
           {app.contact_email && (

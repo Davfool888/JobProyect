@@ -90,7 +90,7 @@
         if (at !== null) write(el, el.options[at].value);
         ok = at !== null;
       } else if (answer) {
-        const value = el.type === "number" ? asNumber(answer) : answer;
+        const value = el.type === "number" ? asNumber(answer, label) : answer;
         if (value) write(el, value);
         ok = !!value;
       }

@@ -119,3 +119,88 @@ function showPanel({ title, lines = [], todo = [], warn = "", buttons = [] }) {
     note.textContent = text;
   };
 }
+
+// ------------------------------------------------- recados con la app
+
+/** Preguntas que no estaban preparadas: la app las responde con el perfil. */
+const askApp = (job_id, texts) =>
+  chrome.storage.local.set({
+    ask: { job_id, questions: texts.slice(0, 15), at: Date.now() },
+  });
+
+/** Lo que contestó la persona, para reutilizarlo en las próximas. */
+const teachApp = (job_id, answers) =>
+  chrome.storage.local.set({ learned: { job_id, answers, at: Date.now() } });
+
+const KEYS = ["current", "pdf", "ask", "learned", "next", "ct"];
+const forget = () => chrome.storage.local.remove(KEYS);
+
+let nextTimer = 0;
+
+/** Pide a la app la siguiente oferta del mismo portal. */
+async function askNext(job_id, portal, onStop) {
+  const note = showPanel({
+    title: "Buscando tu siguiente oferta…",
+    buttons: [["Terminar", "quiet", onStop]],
+  });
+  clearTimeout(nextTimer);
+  nextTimer = setTimeout(
+    () => note("Abre Job Agent en otra pestaña y vuelve a intentarlo."),
+    20000,
+  );
+  const { skipped = [] } = await chrome.storage.local.get("skipped");
+  const seen = [
+    ...skipped.filter((s) => Date.now() - s.at < 12 * VALID_FOR),
+    { job_id, at: Date.now() },
+  ];
+  await chrome.storage.local.set({ skipped: seen });
+  await chrome.storage.local.set({
+    next: { after: seen.map((s) => s.job_id), portal, at: Date.now() },
+  });
+}
+
+/** Lo que responde la app a `askNext`: otra oferta o que no quedan más. */
+function onNextReply(changes, job_id, portal, onStop) {
+  if (!nextTimer) return;
+  const next = changes.current?.newValue;
+  if (next?.url && next.job_id !== job_id) location.assign(next.url);
+  if (!changes.next?.newValue?.empty) return;
+  clearTimeout(nextTimer);
+  showPanel({
+    title: `No hay más ofertas de ${portal} por enviar`,
+    lines: ["Prepara otras en Job Agent y vuelve cuando quieras."],
+    buttons: [["Terminar", "quiet", onStop]],
+  });
+}
+
+/**
+ * Sigue la postulación que entregó la app mientras sea de esta página.
+ * `isMine(url)` dice si lo es; `onApp(oferta)` corre al empezar y cada vez
+ * que la app manda respuestas o el PDF.
+ */
+function follow({ isMine, portal, onApp }) {
+  const store = chrome.storage.local;
+  let job = null;
+  const stop = async () => {
+    job = null;
+    closePanel();
+    await forget();
+  };
+  const use = (next) => {
+    if (!next?.url || Date.now() - next.at > VALID_FOR || !isMine(next.url))
+      return;
+    job = next;
+    onApp(next);
+  };
+  chrome.storage.onChanged.addListener((changes) => {
+    const next = changes.current?.newValue;
+    if (next && (!job || next.job_id === job.job_id)) use(next);
+    else if (job) onNextReply(changes, job.job_id, portal, stop);
+    if (job && changes.pdf?.newValue) onApp(job);
+  });
+  void store.get("current").then(({ current }) => {
+    if (current && Date.now() - current.at > VALID_FOR) void forget();
+    else use(current);
+  });
+  return { stop };
+}

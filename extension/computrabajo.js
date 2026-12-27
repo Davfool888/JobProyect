@@ -51,7 +51,7 @@
   const ourTab = () => sessionStorage.getItem(TAB) === current.job_id;
 
   async function leave() {
-    await store.remove(["current", "pdf", "ask", "learned", "next", "ct"]);
+    await forget();
     closePanel();
   }
 
@@ -216,7 +216,7 @@
         ],
         warn: "Si ves otras ofertas abajo, no son la que elegiste.",
         buttons: [
-          ["Siguiente oferta", "main", () => void askNext()],
+          ["Siguiente oferta", "main", () => void skip()],
           ["Terminar", "quiet", () => void finish()],
         ],
       });
@@ -231,7 +231,7 @@
       ],
       warn: "Si no hay preguntas, ese clic envía tu postulación de inmediato.",
       buttons: [
-        ["Saltar esta oferta", "quiet", () => void askNext()],
+        ["Saltar esta oferta", "quiet", () => void skip()],
         ["Terminar", "quiet", () => void finish()],
       ],
     });
@@ -312,13 +312,7 @@
     const fresh = missing.filter((text) => text && !asked.has(text));
     if (fresh.length) {
       fresh.forEach((text) => asked.add(text));
-      void store.set({
-        ask: {
-          job_id: current.job_id,
-          questions: fresh.slice(0, 15),
-          at: Date.now(),
-        },
-      });
+      void askApp(current.job_id, fresh);
     }
     const form = questions[0]?.open?.form ?? questions[0]?.radios[0]?.form;
     for (const el of form?.querySelectorAll(
@@ -349,10 +343,7 @@
       const answers = readQuestions()
         .map((q) => ({ text: q.text, answer: answerOf(q) }))
         .filter((a) => a.answer && a.answer !== filled.get(a.text));
-      if (answers.length)
-        void store.set({
-          learned: { job_id: current.job_id, answers, at: Date.now() },
-        });
+      if (answers.length) void teachApp(current.job_id, answers);
     });
   }
 
@@ -386,7 +377,7 @@
           : "Tu hoja de vida de siempre quedó como principal.",
       ],
       buttons: [
-        ["Siguiente oferta", "good", () => void askNext()],
+        ["Siguiente oferta", "good", () => void skip()],
         ["Terminar", "quiet", () => void leave()],
       ],
     });
@@ -418,27 +409,8 @@
     go(DOCS);
   }
 
-  let nextTimer = 0;
-  async function askNext() {
-    const note = showPanel({
-      title: "Buscando tu siguiente oferta…",
-      buttons: [["Terminar", "quiet", () => void finish()]],
-    });
-    clearTimeout(nextTimer);
-    nextTimer = setTimeout(
-      () => note("Abre Job Agent en otra pestaña y vuelve a intentarlo."),
-      20000,
-    );
-    const { skipped = [] } = await store.get("skipped");
-    const seen = [
-      ...skipped.filter((s) => Date.now() - s.at < 12 * VALID_FOR),
-      { job_id: current.job_id, at: Date.now() },
-    ];
-    await store.set({ skipped: seen });
-    await store.set({
-      next: { after: seen.map((s) => s.job_id), at: Date.now() },
-    });
-  }
+  const skip = () =>
+    askNext(current.job_id, "computrabajo", () => void finish());
 
   // ---------------------------------------------------------------- reparto
 
@@ -536,24 +508,13 @@
     if (next && next.job_id === current.job_id) {
       current = next;
       if (ct.phase === "ready" && kq(0, "Title").length) questionsStep();
-    } else if (next && nextTimer) {
-      // La app entregó la siguiente: esta misma pestaña la abre.
-      go(next.url);
-    }
+    } else
+      onNextReply(changes, current.job_id, "Computrabajo", () => void finish());
     if (changes.pdf?.newValue && ct.phase === "cv") void route();
-    if (changes.next?.newValue?.empty && nextTimer) {
-      clearTimeout(nextTimer);
-      showPanel({
-        title: "No hay más ofertas de Computrabajo por enviar",
-        lines: ["Prepara otras en Job Agent y vuelve cuando quieras."],
-        buttons: [["Terminar", "quiet", () => void finish()]],
-      });
-    }
   });
 
   void store.get("current").then(({ current: saved }) => {
-    if (saved && Date.now() - saved.at > VALID_FOR)
-      void store.remove(["current", "pdf", "ask", "learned", "next", "ct"]);
+    if (saved && Date.now() - saved.at > VALID_FOR) void forget();
     else if (saved) return void start(saved);
     void offerRestore();
   });

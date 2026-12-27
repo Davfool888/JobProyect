@@ -13,7 +13,10 @@ import {
   type Application,
 } from "./applications";
 
-const PORTALS = ["computrabajo", "elempleo", "magneto"];
+const PORTALS = ["computrabajo", "elempleo", "magneto", "linkedin"];
+
+/** Magneto le muestra a la empresa el perfil de allá, no un PDF. */
+export const takesPdf = (source: string) => source !== "magneto";
 
 export const canFill = (source: string) =>
   PORTALS.includes(source) &&
@@ -69,19 +72,19 @@ export async function handOver(app: Application): Promise<void> {
     url: app.url,
     questions: readyQuestions(app),
   });
-  await sendPdf(app);
+  if (takesPdf(app.source)) await sendPdf(app);
 }
 
-/** La mejor oferta de Computrabajo por enviar, después de las ya vistas. */
-async function handNext(seen: string[]): Promise<void> {
+/** La mejor oferta de ese portal por enviar, después de las ya vistas. */
+async function handNext(source: string, seen: string[]): Promise<void> {
   const { items } = await fetchApplications();
   const next = items
     .filter(
       (a) =>
-        a.source === "computrabajo" &&
+        a.source === source &&
         a.stage === "por_enviar" &&
         !a.closed &&
-        a.cv.status !== "error" &&
+        (a.cv.status !== "error" || !takesPdf(source)) &&
         !seen.includes(a.job_id),
     )
     .sort((a, b) => (b.match_score ?? 0) - (a.match_score ?? 0))
@@ -121,12 +124,12 @@ export function listenExtension(onSent: () => void): () => void {
   const receive = ({ source, origin, data }: MessageEvent) => {
     if (source !== window || origin !== window.location.origin) return;
     if (data?.from !== "job-agent:extension") return;
-    const { job_id: id, questions, answers, after } = data.data ?? {};
+    const { job_id: id, questions, answers, after, portal } = data.data ?? {};
     // Si algo falla, la persona responde y marca el envío a mano.
     const quiet = () => undefined;
     if (data.type === "ask") answerNew(id, questions).catch(quiet);
     if (data.type === "learned") learn(id, answers).catch(quiet);
-    if (data.type === "next") handNext(after).catch(quiet);
+    if (data.type === "next") handNext(portal, after).catch(quiet);
     if (data.type === "sent")
       updateApplication(id, { stage: "enviada" }).then(() => {
         send("sent_ok", { job_id: id });

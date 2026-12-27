@@ -58,18 +58,24 @@ Stats: `GET /stats`, `GET /analytics`, `GET /ai/status`, `GET /health`.
 
 ## Extensión del navegador (llenar postulaciones)
 
-La carpeta `extension/` llena en Computrabajo, elempleo y Magneto las
-respuestas preparadas en la app y adjunta el PDF. Nunca envía: el último
-clic es de la persona. Funciona en Brave, Chrome y Edge.
+La carpeta `extension/` lleva al portal lo que la app ya preparó. Nunca
+envía: el último clic es de la persona. Funciona en Brave, Chrome y Edge,
+con la página de la app abierta en otra pestaña.
 
-En Computrabajo la empresa recibe el PDF marcado como principal en la
-cuenta: la extensión sube el de la oferta, lo marca y, al confirmarse el
-envío, vuelve a marcar el que estaba. Después ofrece la siguiente oferta.
-La página de la app debe quedar abierta en otra pestaña.
+- **Computrabajo:** la empresa recibe el PDF marcado como principal en la
+  cuenta. La extensión sube el de la oferta, lo marca y, al confirmarse el
+  envío, vuelve a marcar el que estaba.
+- **Magneto:** contesta el chat de preguntas. La empresa ve el perfil de
+  Magneto, no un PDF.
+- **LinkedIn:** llena los campos de la Solicitud sencilla. No toca ningún
+  botón de LinkedIn, ni "Siguiente": LinkedIn no permite métodos
+  automáticos.
+- **elempleo:** llena las respuestas y adjunta el PDF.
 
 1. Abre `brave://extensions` (o `chrome://extensions`).
 2. Activa **Modo de desarrollador**.
 3. Pulsa **Cargar descomprimida** y elige la carpeta `extension`.
+4. Después de cada cambio, pulsa el botón de recargar de la extensión.
 
 Si cambia la dirección de la página, ajústala en `extension/manifest.json`.
 
