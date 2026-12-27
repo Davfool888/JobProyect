@@ -216,6 +216,7 @@ def download_search_profile_cv(
 
     from fastapi.responses import FileResponse
 
+    from app.services import cv_files
     from app.services import profile_cvs as pcvs
     from app.services import search_profiles as profiles
 
@@ -224,10 +225,15 @@ def download_search_profile_cv(
     ):
         raise HTTPException(status_code=404, detail="Perfil no encontrado.")
     meta = pcvs.get_profile_cv(db, profile_id)
-    target = pcvs.pdf_path(profile_id)
-    if not meta or not Path(target).exists():
+    if not meta:
         raise HTTPException(
             status_code=404, detail="Este perfil no tiene CV de referencia.")
+    cv_files.restore_reference(db, profile_id, pcvs.cv_dir(profile_id))
+    target = pcvs.pdf_path(profile_id)
+    if not Path(target).exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Este PDF ya no está en el servidor. Súbelo de nuevo.")
     return FileResponse(
         path=str(target),
         filename=meta["filename"],

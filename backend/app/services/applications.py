@@ -433,6 +433,7 @@ def update(db, uid, email, job_id, stage: str | None = None,
 
 def remove(db, uid, email, job_id) -> bool:
     """Deshacer: borra la postulacion y la oferta vuelve a "nueva"."""
+    from app.services import cv_files
     from app.services.job_service import _store_uid
     from app.services.job_service import get_job_by_id
     from app.services.job_service import update_job_status
@@ -442,6 +443,8 @@ def remove(db, uid, email, job_id) -> bool:
     job = get_job_by_id(db, job_id, uid=uid, email=email)
     if done and job:
         update_job_status(db, job, "new", uid=uid, email=email)
+    if done:
+        cv_files.drop_adapted(db, job_id, uid, email)
     return done
 
 

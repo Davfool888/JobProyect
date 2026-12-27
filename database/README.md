@@ -99,5 +99,6 @@ Orden dedup (igual que hoy): `source+external_id` → `url` → `content_hash` �
   `GOOGLE_APPLICATION_CREDENTIALS` (ver `backend/.env.example`).
 - En Render: define `DB_BACKEND=firestore`,
   `FIREBASE_SERVICE_ACCOUNT_JSON=<contenido del JSON>` y redespliega.
-  Los PDF siguen generándose en disco local (Storage queda preparado
-  en el esquema `cvs`).
+  Los PDF se crean en el disco, que Render borra en cada reinicio, y se
+  guarda una copia en Firestore: `users/{uid}/adapted_cvs/{job_id}` y
+  `profile_cvs/{id}/files/cv` (ver `services/cv_files.py`).

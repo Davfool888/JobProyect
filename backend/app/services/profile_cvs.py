@@ -1,8 +1,10 @@
 """CVs de referencia por perfil de busqueda (PDFs subidos en /search).
 
 Un PDF por perfil (`data/profile_cvs/profile_<id>/cv.pdf` + `cv.txt`
-con el texto extraido). Aqui solo metadatos: SQLite (tabla profile_cvs)
-o Firestore (coleccion profile_cvs). Esos textos alimentan como ejemplos
+con el texto extraido). Metadatos en SQLite (tabla profile_cvs) o en
+Firestore (coleccion profile_cvs), donde ademas queda una copia de los
+archivos porque el disco del servidor se borra (ver cv_files). Esos
+textos alimentan como ejemplos
 la generacion de CVs personalizados (ver `reference_texts_for_job`).
 """
 from __future__ import annotations
@@ -16,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.database.firestore_client import is_firestore
 from app.database.models import ProfileCV
+from app.services import cv_files
 
 
 def _parse_ids(value) -> list[str]:
@@ -95,6 +98,7 @@ def save_profile_cv(
     text, pages = extract_text(content)
     pdf_path(profile_id).write_bytes(content)
     txt_path(profile_id).write_text(text, encoding="utf-8")
+    cv_files.keep_reference(db, profile_id, cv_dir(profile_id))
     now = datetime.utcnow()
     meta = {
         "filename": (filename or "cv.pdf")[:300],
@@ -154,6 +158,7 @@ def delete_profile_cv(db: Session, profile_id) -> bool:
     if is_firestore(db):
         from app.database import firestore_repo as fs
 
+        cv_files.drop_reference(db, profile_id)
         fs.delete_profile_cv(db, profile_id)
     else:
         db.query(ProfileCV).filter(
@@ -176,6 +181,7 @@ def reference_texts_for_job(db: Session, job) -> list[dict]:
         if not meta or not meta["has_text"]:
             continue
         try:
+            cv_files.restore_reference(db, pid, cv_dir(pid))
             text = txt_path(pid).read_text(encoding="utf-8").strip()
         except OSError:
             continue

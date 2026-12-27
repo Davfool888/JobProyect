@@ -79,6 +79,11 @@ def states(db, uid: str) -> Mirror:
     return _mirror(db, ("states", str(uid)), STATES_TTL)
 
 
+def adapted(db, uid: str) -> Mirror:
+    """Estado de los PDF adaptados que guardo una persona."""
+    return _mirror(db, ("adapted", str(uid)), CATALOG_TTL)
+
+
 def clear() -> None:
     with _lock:
         _mirrors.clear()

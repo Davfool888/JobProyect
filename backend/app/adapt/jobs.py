@@ -7,8 +7,9 @@ request (Chromium en plan gratuito > 90s -> el frontend aborta y muestra
 - start_adapt_job(): valida rapido (job + perfil) y lanza un hilo daemon
   con su propia sesion de BD; responde 202 de inmediato.
 - Estado en disco: adapt_dir(job_id)/status.json {processing|done|error}.
-  Sobrevive a reintentos del cliente dentro de la misma instancia; si la
-  instancia reinicia, el estado "processing" viejo se marca STALE.
+  Si la instancia reinicia, el estado "processing" viejo se marca STALE.
+- Al terminar, PDF y estado se guardan tambien en la base de datos
+  (services/cv_files): el disco gratuito se borra en cada reinicio.
 - get_adapt_status(): lee el estado para el polling del frontend.
 
 Errores con codigo (nunca trazas): los mismos AdaptError del flujo sync.
@@ -155,6 +156,10 @@ def get_adapt_status(db, job_id, uid: str | None = None,
         raise AdaptError("JOB_NOT_FOUND", "Oferta no encontrada.", http=404)
     status = _read_status(job.id, uid, email)
     if not status:
+        from app.services import cv_files
+
+        status = cv_files.adapted_status(db, job.id, uid, email)
+    if not status:
         return {"status": "idle", "job_id": job.id}
     if status.get("status") == "processing" and _is_stale(
             status, _owner_status_key(uid, email, job.id)):
@@ -168,6 +173,22 @@ def get_adapt_status(db, job_id, uid: str | None = None,
             },
         }
     return {"job_id": job.id, **status}
+
+
+def finish_adapt(db, job_id, uid: str | None, email: str | None,
+                 result: dict, **extra) -> None:
+    """Marca el PDF como listo y lo guarda para despues de un reinicio."""
+    from app.services import cv_files
+
+    status = {
+        "status": "done",
+        "job_id": str(job_id),
+        "updated_at": _now_iso(),
+        **extra,
+        "result": result,
+    }
+    _write_status(job_id, status, uid, email)
+    cv_files.keep_adapted(db, job_id, uid, email, status)
 
 
 def _run_in_background(job_id, uid: str | None,
@@ -197,14 +218,11 @@ def _run_in_background(job_id, uid: str | None,
                                            preferred_provider)
         finally:
             stages.set_progress_hook(None)
-        _write_status(job_id, {
-            "status": "done",
-            "job_id": str(job_id),
-            "started_at": (_read_status(job_id, uid, email) or {}).get("started_at"),
-            "updated_at": _now_iso(),
-            "stage": seen.get("stage", "finish"),
-            "result": result,
-        }, uid, email)
+        finish_adapt(
+            handle, job_id, uid, email, result,
+            started_at=(_read_status(job_id, uid, email) or {}).get(
+                "started_at"),
+            stage=seen.get("stage", "finish"))
     except AdaptError as error:
         _write_status(job_id, {
             "status": "error",

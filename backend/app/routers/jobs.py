@@ -214,8 +214,12 @@ def adapt_job_cv(job_id: str, request: Request, db: Session = Depends(get_db),
     uid, email = _adapt_identity(request, token)
     _validate_provider(provider)
 
+    from app.adapt.jobs import finish_adapt
+
     try:
-        return adapt_profile_for_job(db, job_id, uid, email, provider)
+        result = adapt_profile_for_job(db, job_id, uid, email, provider)
+        finish_adapt(db, job_id, uid, email, result)
+        return result
     except AdaptError as error:
         return JSONResponse(
             status_code=error.http, content=error_body(error))
@@ -288,10 +292,9 @@ def download_adapt_cv(
     """Descarga el CV adaptado (pdf o html) DEL USUARIO de la sesion.
     404 honesto si no existe.
 
-    Si la oferta existe pero el archivo se perdio (reinicio con disco
-    efimero), se regenera al vuelo con EL PERFIL DE LA SESION antes
-    de servir. Como fallback se acepta el archivo legacy (sin
-    subdirectorio de usuario) generado antes del aislamiento."""
+    Si un reinicio borro el disco se sirve la copia guardada; si no hay
+    copia, se regenera al vuelo con EL PERFIL DE LA SESION. Como
+    fallback se acepta el archivo legacy (sin subdirectorio de usuario) generado antes del aislamiento."""
     from pathlib import Path
 
     from fastapi.responses import FileResponse
@@ -309,7 +312,8 @@ def download_adapt_cv(
         raise HTTPException(status_code=404, detail="Oferta no encontrada.")
     from app.config import ADAPT_CVS_DIR
 
-    from app.adapt.jobs import get_adapt_status
+    from app.adapt.jobs import finish_adapt, get_adapt_status
+    from app.services import cv_files
 
     if get_adapt_status(db, job.id, uid, email).get(
             "status") == "processing":
@@ -331,14 +335,17 @@ def download_adapt_cv(
             if Path(legacy).exists():
                 target = legacy
     if not Path(target).exists():
-        # Disco efimero: la oferta existe pero el archivo se perdio.
+        cv_files.restore_adapted(db, job.id, uid, email)
+    if not Path(target).exists():
+        # La oferta existe pero no quedo copia del archivo.
         # Regenerar es mas util que un 404.
         from fastapi.responses import JSONResponse
 
         from app.adapt.service import adapt_profile_for_job, AdaptError
 
         try:
-            adapt_profile_for_job(db, job.id, uid, email)
+            finish_adapt(db, job.id, uid, email,
+                         adapt_profile_for_job(db, job.id, uid, email))
         except AdaptError as error:
             return JSONResponse(
                 status_code=error.http,
