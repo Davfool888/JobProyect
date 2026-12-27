@@ -241,6 +241,8 @@ class IndeedScraper(BaseScraper):
                 response = self.session.get(url, headers=extra, timeout=25)
                 if response.status_code in (403, 429):
                     blocks.append(f"HTTP {response.status_code}")
+                    if len(blocks) > 1:
+                        break  # Insistir no quita el bloqueo.
                     self._warmed_up = False
                     self._warmup()
                     time.sleep(self.delay * attempt * 2)

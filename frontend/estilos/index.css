@@ -5,9 +5,11 @@
    components  botones, tarjetas, campos, avisos, paneles
    layout      menú, página y entrada
    pages       lo propio de cada página
+   motion      animaciones y transiciones
    ============================================================ */
 @import "./tokens.css";
 @import "./base.css";
 @import "./components.css";
 @import "./layout.css";
 @import "./pages.css";
+@import "./motion.css";

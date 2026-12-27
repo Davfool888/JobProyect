@@ -18,6 +18,7 @@ import threading
 import unicodedata
 
 from app.scraper.normalize import pay_and_modality
+from app.services import auto_answers
 from app.services import user_store
 from app.services.offers import place
 
@@ -112,28 +113,30 @@ def usual_questions(job, matched: list[str]) -> list[dict]:
     return out
 
 
-def _known_answers(db, uid, email, store_uid) -> dict[str, str]:
-    """Lo respondido antes y lo que ya esta en el perfil (sin inventar)."""
+def _person(db, uid, email, store_uid) -> tuple[dict, dict, dict[str, str]]:
+    """Perfil plano, perfil detallado y lo que ya respondio antes."""
     from app.services.job_service import get_profile_for
     from app.services.job_service import get_rich_profile_for
 
-    flat = get_profile_for(db, uid, email) or {}
-    rich = get_rich_profile_for(db, uid, email) or {}
-    known: dict[str, str] = {}
-    if flat.get("min_salary"):
-        known["salario"] = str(flat["min_salary"])
-    if rich.get("years_experience") not in (None, ""):
-        known["experiencia"] = f"{rich['years_experience']} años"
-    personal = rich.get("personal") or {}
-    city = personal.get("city")
-    city = (city.get("label") if isinstance(city, dict) else city) \
-        or personal.get("location") or flat.get("location")
-    if city:
-        known["ciudad"] = str(city)
-    for key, data in user_store.list_all(db, store_uid, "answers").items():
-        if data.get("answer"):
-            known[key] = data["answer"]
-    return known
+    saved = {
+        key: data["answer"] for key, data in
+        user_store.list_all(db, store_uid, "answers").items()
+        if data.get("answer")}
+    return (get_profile_for(db, uid, email) or {},
+            get_rich_profile_for(db, uid, email) or {}, saved)
+
+
+def _fill(questions: list[dict], person) -> None:
+    """Responde lo que el perfil permite y lo marca para revisarlo."""
+    flat, rich, saved = person
+    for question in questions:
+        if (question.get("answer") or "").strip():
+            continue
+        found = auto_answers.suggest(question, flat, rich, saved)
+        options = question.get("options") or []
+        if found and (not options or found in options):
+            question["answer"] = found
+            question["auto"] = question["id"] not in saved
 
 
 # ------------------------------------------------------------------ helpers
@@ -196,8 +199,12 @@ def get(db, uid, email, job_id) -> dict | None:
         db, _store_uid(uid, email), "applications", str(job_id))
 
 
-def start(db, uid, email, job, make_cv: bool = True) -> dict:
-    """Crea la postulacion (idempotente) y deja el PDF generandose."""
+def start(db, uid, email, job, make_cv: bool = True,
+          sent: bool = False) -> dict:
+    """Crea la postulacion (idempotente) y deja el PDF generandose.
+
+    Con `sent` la persona ya se postulo por su cuenta en el portal: solo
+    se registra, sin preguntas ni PDF."""
     from app.services.job_service import _store_uid
     from app.services.job_service import update_job_status
 
@@ -205,11 +212,12 @@ def start(db, uid, email, job, make_cv: bool = True) -> dict:
     app = user_store.get(db, store_uid, "applications", job.id)
     created = app is None
     if created or app.get("stage") == "retirada":
-        known = _known_answers(db, uid, email, store_uid)
-        questions = questions_from_text(job.description) + usual_questions(
-            job, list(job.matched_skills or []))
-        for question in questions:
-            question["answer"] = known.get(question["id"], "")
+        questions = []
+        if not sent:
+            questions = questions_from_text(
+                job.description) + usual_questions(
+                    job, list(job.matched_skills or []))
+            _fill(questions, _person(db, uid, email, store_uid))
         app = {
             "job_id": str(job.id), "title": job.title or "",
             "company": job.company or "", "location": place(job.location),
@@ -225,6 +233,10 @@ def start(db, uid, email, job, make_cv: bool = True) -> dict:
         _save(db, store_uid, app)
         update_job_status(db, job, "applied", uid=uid, email=email,
                           application_status="por_enviar")
+    if sent:
+        if app.get("stage") != "por_enviar":
+            return public(db, app, uid, email)  # Ya estaba registrada.
+        return update(db, uid, email, job.id, stage="enviada")
     if make_cv:
         prepare_cv(db, uid, email, app)
         _check_link_later(store_uid, app["job_id"], app["url"])
@@ -295,6 +307,7 @@ def answer(db, uid, email, job_id, answers: dict,
             continue
         text = str(answers[question["id"]] or "").strip()[:2000]
         question["answer"] = text
+        question["auto"] = False
         if remember and text:
             user_store.put(db, store_uid, "answers", question["id"], {
                 "question": question["text"], "answer": text,
@@ -316,11 +329,39 @@ def add_question(db, uid, email, job_id, text: str) -> dict | None:
         return None
     question = _question(text, "empresa")
     if question["id"] not in {q["id"] for q in app["questions"]}:
-        saved = user_store.get(db, store_uid, "answers", question["id"])
-        question["answer"] = (saved or {}).get("answer", "")
+        _fill([question], _person(db, uid, email, store_uid))
         app["questions"].insert(0, question)
         _save(db, store_uid, app)
     return public(db, app, uid, email)
+
+
+def auto_answer(db, uid, email, job_id) -> dict | None:
+    """Responde las pendientes con el perfil de hoy y, si la persona
+    tiene una clave de IA, con borradores comprobados."""
+    from app.ai import user_llm
+    from app.services.job_service import _store_uid
+
+    store_uid = _store_uid(uid, email)
+    app = user_store.get(db, store_uid, "applications", str(job_id))
+    if app is None:
+        return None
+    person = _person(db, uid, email, store_uid)
+    questions = app.get("questions") or []
+    _fill(questions, person)
+    left = [q for q in questions if not (q.get("answer") or "").strip()]
+    client = user_llm.for_user(db, uid) if left else None
+    if client:
+        try:
+            drafts = auto_answers.with_ai(client, left, *person[:2], app)
+        except (user_llm.UserLLMError, ValueError) as error:
+            logger.warning("Borradores de respuestas: %s", error)
+            drafts = {}
+        for question in left:
+            if drafts.get(question["id"]):
+                question["answer"] = drafts[question["id"]]
+                question["auto"] = True
+    _save(db, store_uid, app)
+    return {**public(db, app, uid, email), "ai_available": bool(client)}
 
 
 def remove_question(db, uid, email, job_id, qid: str) -> dict | None:

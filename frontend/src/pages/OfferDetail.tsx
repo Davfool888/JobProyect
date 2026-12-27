@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Ban,
   Bookmark,
+  CheckCheck,
   ExternalLink,
   RotateCcw,
   Send,
@@ -29,9 +30,12 @@ export function OfferDetail() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { data: offer, error, reload, setData } = useData(`offer:${id}`, () =>
-    fetchOffer(id),
-  );
+  const {
+    data: offer,
+    error,
+    reload,
+    setData,
+  } = useData(`offer:${id}`, () => fetchOffer(id));
   const act = useOfferActions(reload);
   const [failed, setFailed] = useState<string | null>(null);
   const missing = offer && !offer.has_description ? offer.id : null;
@@ -138,6 +142,16 @@ export function OfferDetail() {
             <Send />{" "}
             {offer.status === "applied" ? "Ver postulación" : "Postularme"}
           </button>
+          {offer.status !== "applied" && (
+            <button
+              className="btn btn-ghost"
+              disabled={busy}
+              title="Ya te postulaste en la página del portal"
+              onClick={() => void act.sent(offer)}
+            >
+              <CheckCheck /> Ya me postulé
+            </button>
+          )}
           <div className="row">
             {offer.status === "discarded" || offer.status === "kept" ? (
               <button

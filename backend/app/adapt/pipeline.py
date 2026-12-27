@@ -154,8 +154,8 @@ def stage_profile(db, uid, email):
         if not _is_profile_complete(raw):
             raise AdaptError(
                 "PROFILE_INCOMPLETE",
-                "Debe completar su perfil antes de generar un CV adaptado. "
-                "Vaya a la sección de Perfil y complete los campos obligatorios.",
+                "Completa tu perfil antes de generar un CV adaptado. "
+                "Ve a la sección de Perfil y completa los campos obligatorios.",
                 http=400
             )
         profile = guest.get_profile_for_cv(db, user_id=uid, email=email)

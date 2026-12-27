@@ -20,7 +20,10 @@ import logging
 import re
 import unicodedata
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
+
+from app.database import catalog_cache
 
 logger = logging.getLogger(__name__)
 
@@ -340,35 +343,72 @@ def allocate_job_id(db) -> str:
     return str(_next(db.client.transaction())).zfill(ID_PAD)
 
 
+def _job_docs(db) -> dict[str, dict]:
+    return catalog_cache.jobs(db).docs(_col(db, "jobs"))
+
+
+# Cambian en cada avistamiento: por si solos no ameritan otra escritura
+# si la oferta ya se actualizo hace poco.
+_SIGHTING_FIELDS = ("last_seen_at", "search_query")
+_SIGHTING_EVERY = timedelta(hours=12)
+
+
+def _write_job(db, job_id: str, doc: dict, previous: dict | None) -> None:
+    """Guarda la oferta solo si algo cambio (cada escritura cuenta)."""
+    now = utcnow_naive()
+    doc = {**doc, "updated_at": now}
+    if previous is not None:
+        old = app_to_fs(fs_to_app(job_id, previous).to_dict())
+        changed = {key for key in doc
+                   if key != "updated_at" and doc[key] != old.get(key)}
+        if not changed:
+            return
+        written = old.get("updated_at")
+        if changed.issubset(_SIGHTING_FIELDS) and written \
+                and now - written < _SIGHTING_EVERY:
+            catalog_cache.jobs(db).put(
+                job_id, {**doc, "updated_at": written})
+            return
+    _col(db, "jobs").document(job_id).set(doc, merge=False)
+    catalog_cache.jobs(db).put(job_id, doc)
+
+
 def create_job_row(db, data: dict, doc_id: str | None = None) -> Record:
     now = utcnow_naive()
     payload = dict(data)
     payload.setdefault("created_at", now)
-    payload.setdefault("updated_at", now)
     payload.setdefault("status", payload.get("status") or "new")
     payload.setdefault("times_seen", 1)
     if doc_id is None:
         doc_id = allocate_job_id(db)
-    _col(db, "jobs").document(doc_id).set(app_to_fs(payload))
+    _write_job(db, doc_id, app_to_fs(payload), None)
     return get_job(db, doc_id)
 
 
-def get_job(db, job_id: str) -> Record | None:
-    snap = _col(db, "jobs").document(str(job_id)).get()
-    if not snap.exists:
+def _job_doc(db, job_id: str) -> dict | None:
+    job_id = str(job_id)
+    if not job_id or "/" in job_id:
         return None
-    return fs_to_app(snap.id, snap.to_dict())
+    data = _job_docs(db).get(job_id)
+    if data is None:
+        snap = _col(db, "jobs").document(job_id).get()
+        if not snap.exists:
+            return None
+        data = snap.to_dict() or {}
+        catalog_cache.jobs(db).put(job_id, data)
+    return data
+
+
+def get_job(db, job_id: str) -> Record | None:
+    data = _job_doc(db, job_id)
+    return None if data is None else fs_to_app(str(job_id), data)
 
 
 def _first_where(db, field: str, value, extra: dict | None = None):
-    from google.cloud.firestore_v1.base_query import FieldFilter
-
-    query = _col(db, "jobs").where(filter=FieldFilter(field, "==", value))
-    if extra:
-        for key, val in extra.items():
-            query = query.where(filter=FieldFilter(key, "==", val))
-    for snap in query.limit(1).stream():
-        return fs_to_app(snap.id, snap.to_dict())
+    wanted = {field: value, **(extra or {})}
+    for job_id, data in _job_docs(db).items():
+        if all(data.get(key) == val for key, val in wanted.items()):
+            return fs_to_app(job_id, data)
     return None
 
 
@@ -397,64 +437,36 @@ def get_jobs_by_ids(db, ids: list) -> list[Record]:
 
 def list_jobs(db, limit: int = 200, status: str | None = None,
               since: datetime | None = None) -> list[Record]:
-    """Ventana de ofertas con lecturas acotadas.
-
-    Antes hacía `.stream()` de TODA la colección (1 lectura facturada
-    por documento) y recortaba en Python: con ~800 ofertas, cada
-    `GET /jobs` quemaba ~800 lecturas. La cuota gratuita de Firestore
-    (~50K lecturas/día) caía con ~60 recargas + scheduler.
-    Ahora el límite/filtro se aplica en el servidor (solo índices
-    automáticos: igualdad en un campo, orden en un campo, sin índices
-    compuestos nuevos).
-    """
-    from google.cloud.firestore_v1 import FieldFilter
-
-    limit = max(1, min(limit, 500))
-    query = _col(db, "jobs")
-    if status:
-        # Igualdad en un campo: índice automático, lecturas mínimas.
-        query = query.where(filter=FieldFilter("status", "==", status))
-    else:
-        # Sin filtro: lo más reciente primero (índice automático de
-        # un campo). Todos los docs migrados tienen created_at.
-        query = query.order_by("created_at", direction="DESCENDING")
-    # `since` se filtra en Python (rango+orden en campos distintos
-    # exigiría índice compuesto); el límite acota el costo igual.
+    """Ofertas de la mas nueva a la mas antigua, desde la copia en
+    memoria del catalogo."""
     records = []
-    for snap in query.limit(limit if not since else max(limit, 500)).stream():
-        record = fs_to_app(snap.id, snap.to_dict())
+    for record in iter_all_jobs(db):
         if status and record.status != status:
             continue
         if since:
             ref = record.found_at or record.created_at
-            try:
-                if ref is None or ref < since:
-                    continue
-            except TypeError:
+            if ref is None or ref < since:
                 continue
         records.append(record)
-    records.sort(key=lambda r: (r.created_at or datetime.min), reverse=True)
-    return records[:limit]
+    return records[:max(1, min(limit, 5000))]
 
 
 def iter_all_jobs(db, limit: int = 5000) -> list[Record]:
-    records = [fs_to_app(snap.id, snap.to_dict())
-               for snap in _col(db, "jobs").stream()]
+    records = [fs_to_app(job_id, data)
+               for job_id, data in _job_docs(db).items()]
     records.sort(key=lambda r: (r.created_at or datetime.min), reverse=True)
     return records[:limit]
 
 
 def update_job_fields(db, job_or_id, fields: dict) -> Record:
     job_id = job_or_id.id if isinstance(job_or_id, Record) else str(job_or_id)
-    ref = _col(db, "jobs").document(job_id)
-    snap = ref.get()
-    if not snap.exists:
+    previous = _job_doc(db, job_id)
+    if previous is None:
         raise ValueError(f"Oferta {job_id} no encontrada.")
-    current = fs_to_app(job_id, snap.to_dict()).to_dict()
+    current = fs_to_app(job_id, previous).to_dict()
     current.pop("id", None)
     current.update({k: v for k, v in fields.items() if k != "id"})
-    current["updated_at"] = utcnow_naive()
-    ref.set(app_to_fs(current), merge=False)
+    _write_job(db, job_id, app_to_fs(current), previous)
     return get_job(db, job_id)
 
 
@@ -462,8 +474,7 @@ def persist_job(db, job: Record) -> Record:
     """Escribe el Record completo (reemplaza db.add+commit)."""
     data = job.to_dict()
     data.pop("id", None)
-    data["updated_at"] = utcnow_naive()
-    _col(db, "jobs").document(job.id).set(app_to_fs(data), merge=False)
+    _write_job(db, job.id, app_to_fs(data), _job_doc(db, job.id))
     return get_job(db, job.id)
 
 
@@ -476,50 +487,37 @@ def refresh_job(db, job: Record) -> Record:
 
 def delete_job(db, job_id: str) -> bool:
     ref = _col(db, "jobs").document(str(job_id))
-    if not ref.get().exists:
-        return False
-    ref.delete()
-    return True
+    existed = ref.get().exists
+    if existed:
+        ref.delete()
+    catalog_cache.jobs(db).drop(str(job_id))
+    return existed
 
 
 def count_by_fingerprint(db, fingerprint: str) -> int:
-    from google.cloud.firestore_v1.base_query import FieldFilter
     if not fingerprint:
         return 0
-    return sum(
-        1 for _ in _col(db, "jobs").where(filter=FieldFilter("fingerprint", "==", fingerprint)).stream()
-    )
+    return sum(1 for data in _job_docs(db).values()
+               if data.get("fingerprint") == fingerprint)
 
 
 def update_fingerprint_group(db, fingerprint: str, fields: dict) -> int:
-    from google.cloud.firestore_v1.base_query import FieldFilter
     if not fingerprint:
         return 0
-    updated = 0
-    for snap in _col(db, "jobs").where(filter=FieldFilter("fingerprint", "==", fingerprint)).stream():
-        data = snap.to_dict()
-        data.update(fields)
-        data["updated_at"] = utcnow_naive()
-        snap.reference.set(data)
-        updated += 1
-    return updated
+    group = [job_id for job_id, data in _job_docs(db).items()
+             if data.get("fingerprint") == fingerprint]
+    for job_id in group:
+        update_job_fields(db, job_id, fields)
+    return len(group)
 
 
 def tag_discovered(db, ids: list, slug: str) -> None:
     if not ids or not slug:
         return
-    for job_id in ids:
-        ref = _col(db, "jobs").document(str(job_id))
-        snap = ref.get()
-        if not snap.exists:
-            continue
-        current = _as_list(snap.to_dict().get("discovered_by"))
-        if slug not in current:
-            current.append(slug)
-            ref.update({
-                "discovered_by": current,
-                "updated_at": utcnow_naive(),
-            })
+    for record in get_jobs_by_ids(db, ids):
+        if slug not in record.discovered_by:
+            update_job_fields(db, record.id, {
+                "discovered_by": [*record.discovered_by, slug]})
 
 
 def get_unscored_jobs(db, limit: int = 50) -> list[Record]:
@@ -771,15 +769,16 @@ def _states_col(db, uid: str):
     return db.collection("users").document(str(uid)).collection("job_states")
 
 
+def _state_docs(db, uid: str) -> dict[str, dict]:
+    return catalog_cache.states(db, uid).docs(_states_col(db, uid))
+
+
 def get_user_job_state(db, uid: str, job_id) -> dict | None:
-    snap = _states_col(db, uid).document(str(job_id)).get()
-    if not snap.exists:
-        return None
-    return _state_from(snap)
+    data = _state_docs(db, uid).get(str(job_id))
+    return None if data is None else _state_from(data)
 
 
-def _state_from(snap) -> dict:
-    data = dict(snap.to_dict() or {})
+def _state_from(data: dict) -> dict:
     out = {key: data.get(key) for key in _JOB_STATE_FIELDS}
     for key in ("decided_at", "applied_at"):
         value = out.get(key)
@@ -790,23 +789,20 @@ def _state_from(snap) -> dict:
 
 
 def save_user_job_state(db, uid: str, job_id, fields: dict) -> dict:
-    ref = _states_col(db, uid).document(str(job_id))
-    snap = ref.get()
-    current = dict(snap.to_dict() or {}) if snap.exists else {}
+    current = _state_docs(db, uid).get(str(job_id)) or {}
     merged = {**current,
               **{k: v for k, v in (fields or {}).items()
                  if k in _JOB_STATE_FIELDS}}
     merged.setdefault("status", "new")
     merged["updated_at"] = utcnow_naive()
-    ref.set(merged, merge=True)
-    return get_user_job_state(db, uid, job_id) or dict(merged)
+    _states_col(db, uid).document(str(job_id)).set(merged, merge=True)
+    catalog_cache.states(db, uid).put(str(job_id), merged)
+    return _state_from(merged)
 
 
 def list_user_job_states(db, uid: str) -> dict[str, dict]:
-    out: dict[str, dict] = {}
-    for snap in _states_col(db, uid).stream():
-        out[str(snap.id)] = _state_from(snap)
-    return out
+    return {job_id: _state_from(data)
+            for job_id, data in _state_docs(db, uid).items()}
 
 
 def register_cv_version(db, job_id: str, meta: dict) -> dict:

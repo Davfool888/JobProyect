@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { FileUp } from "lucide-react";
 import { ErrorState, LoadingState } from "../components/jobs/States";
-import { SimpleProfileTab } from "../components/profile/SimpleProfileTab";
+import { ProfileSteps } from "../components/profile/ProfileSteps";
 import { StructuredProfileManager } from "../components/profile/StructuredProfileManager";
 import { Page, Tabs } from "../components/ui";
-import { useData } from "../hooks/useData";
+import { dropData, useData } from "../hooks/useData";
 import { useToast } from "../hooks/useToast";
 import { errorText } from "../services/api";
 import {
@@ -13,8 +13,8 @@ import {
   fetchProfile,
   importPdfApply,
   importPdfPreview,
-  saveFullProfile,
-  saveProfile,
+  saveBothProfiles,
+  saveOnLeave,
   type PdfImportResult,
 } from "../services/profile";
 import type { Profile, RichProfile } from "../types/profile";
@@ -48,9 +48,19 @@ const loadProfile = async (): Promise<Loaded> => {
   );
   return {
     flat: { ...flat, ...known },
-    rich: { ...rich, technical_skills: allSkills(rich) },
+    rich: {
+      ...rich,
+      experience: withIds(rich.experience),
+      education: withIds(rich.education),
+      languages: withIds(rich.languages),
+      technical_skills: allSkills(rich),
+    },
   };
 };
+
+/** Lo leído de un PDF puede venir sin id y las tarjetas lo necesitan. */
+const withIds = <T extends { id?: string }>(items: T[] | undefined): T[] =>
+  (items ?? []).map((item, i) => (item.id ? item : { ...item, id: `e${i}` }));
 
 const lower = (text: string) => text.trim().toLowerCase();
 
@@ -75,7 +85,9 @@ function splitSkills(rich: RichProfile) {
   const grouped = new Set(Object.values(skills).flat().map(lower));
   return {
     skills,
-    technical_skills: rich.technical_skills.filter((s) => !grouped.has(lower(s))),
+    technical_skills: rich.technical_skills.filter(
+      (s) => !grouped.has(lower(s)),
+    ),
   };
 }
 
@@ -85,9 +97,13 @@ const CONTACT = PERSONAL.slice(3);
 
 function BasicProfile({
   loaded,
+  step,
+  onStep,
   onSaved,
 }: {
   loaded: Loaded;
+  step: number;
+  onStep: (step: number) => void;
   onSaved: () => Promise<void>;
 }) {
   const toast = useToast();
@@ -102,34 +118,64 @@ function BasicProfile({
     setDirty(true);
   };
 
-  const submit = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      await saveProfile(flat);
-      const { personal } = await fetchFullProfile();
-      await saveFullProfile({
-        personal: {
-          ...personal,
-          ...Object.fromEntries(CONTACT.map((k) => [k, flat[k] ?? ""])),
-        },
+  const save = () =>
+    saveBothProfiles(
+      flat,
+      Object.fromEntries(CONTACT.map((k) => [k, flat[k] ?? ""])),
+      {
         experience: rich.experience,
         education: rich.education,
         languages: rich.languages,
         ...splitSkills(rich),
         years_experience: rich.years_experience,
         professional_summary: rich.professional_summary,
-      });
+      },
+    );
+
+  // Salir a otra página guarda lo que quedó a medias.
+  const leave = useEffectEvent(() => {
+    if (!dirty) return;
+    const work = save();
+    saveOnLeave(work);
+    dropData("profile");
+    work.then(
+      () => toast("Guardamos los cambios de tu perfil."),
+      () =>
+        toast("No pudimos guardar los últimos cambios de tu perfil.", {
+          tone: "error",
+        }),
+    );
+  });
+  useEffect(() => () => leave(), []);
+
+  // Cerrar la pestaña no da tiempo de guardar: el navegador pregunta.
+  useEffect(() => {
+    if (!dirty) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [dirty]);
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await save();
+      setDirty(false);
       toast("Perfil guardado.");
       await onSaved();
+      return true;
     } catch (e) {
       setError(errorText(e));
       setSaving(false);
+      return false;
     }
   };
 
   return (
-    <SimpleProfileTab
+    <ProfileSteps
+      step={step}
+      onStep={onStep}
       current={flat}
       set={(patch) => {
         setFlat((f) => ({ ...f, ...patch }));
@@ -141,7 +187,7 @@ function BasicProfile({
         professional_summary: rich.professional_summary ?? "",
       }}
       setRich={patchRich}
-      submit={() => void submit()}
+      submit={submit}
       saveError={error}
       saving={saving}
       dirty={dirty}
@@ -198,7 +244,9 @@ function ImportCv({ onApplied }: { onApplied: () => Promise<void> }) {
             if (!picked) return;
             setFile(picked);
             setPreview(null);
-            void attempt(async () => setPreview(await importPdfPreview(picked)));
+            void attempt(async () =>
+              setPreview(await importPdfPreview(picked)),
+            );
           }}
         />
       </label>
@@ -208,7 +256,11 @@ function ImportCv({ onApplied }: { onApplied: () => Promise<void> }) {
           <p>
             En <strong>{file.name}</strong> encontramos{" "}
             {[
-              plural(found.experience?.length ?? 0, "experiencia", "experiencias"),
+              plural(
+                found.experience?.length ?? 0,
+                "experiencia",
+                "experiencias",
+              ),
               plural(found.education?.length ?? 0, "estudio", "estudios"),
               plural(found.certifications?.length ?? 0, "curso", "cursos"),
               plural(found.projects?.length ?? 0, "proyecto", "proyectos"),
@@ -246,6 +298,7 @@ function ImportCv({ onApplied }: { onApplied: () => Promise<void> }) {
 export default function ProfilePage() {
   const profile = useData("profile", loadProfile);
   const [tab, setTab] = useState<"basic" | "detail">("basic");
+  const [step, setStep] = useState(0);
   const [revision, setRevision] = useState(0);
   const refresh = async () => {
     profile.setData(await loadProfile());
@@ -263,7 +316,7 @@ export default function ProfilePage() {
         value={tab}
         onChange={setTab}
         options={[
-          { id: "basic", label: "Lo básico" },
+          { id: "basic", label: "Paso a paso" },
           { id: "detail", label: "Detalle, proyectos y cursos" },
         ]}
       />
@@ -276,6 +329,8 @@ export default function ProfilePage() {
           <BasicProfile
             key={revision}
             loaded={profile.data}
+            step={step}
+            onStep={setStep}
             onSaved={refresh}
           />
         ) : (

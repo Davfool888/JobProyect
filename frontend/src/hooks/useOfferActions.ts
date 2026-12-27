@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { errorText } from "../services/api";
-import { startApplication, type Application } from "../services/applications";
+import {
+  deleteApplication,
+  recordSent,
+  startApplication,
+  type Application,
+} from "../services/applications";
 import {
   setOfferStatus,
   type Offer,
@@ -44,9 +49,23 @@ export function useOfferActions(onDone: () => void) {
     panel,
     setPanel,
     apply: (offer: Offer) =>
-      attempt(offer.id, async () =>
-        setPanel(await startApplication(offer.id)),
-      ),
+      attempt(offer.id, async () => setPanel(await startApplication(offer.id))),
+    /** La persona ya se postuló por su cuenta en el portal. */
+    sent: (offer: Offer) =>
+      attempt(offer.id, async () => {
+        const before = offer.status;
+        await recordSent(offer.id);
+        toast("Quedó en tus postulaciones enviadas.", {
+          action: {
+            label: "Deshacer",
+            run: () =>
+              void attempt(offer.id, async () => {
+                await deleteApplication(offer.id);
+                if (before !== "new") await setOfferStatus(offer.id, before);
+              }),
+          },
+        });
+      }),
     save: (offer: Offer) => mark(offer, "kept", "Oferta guardada."),
     discard: (offer: Offer) => mark(offer, "discarded", "Oferta descartada."),
     restore: (offer: Offer) =>

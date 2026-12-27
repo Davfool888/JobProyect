@@ -141,6 +141,7 @@ def get_profile_for_cv(db=None, user_id=None, email=None) -> dict:
       en blanco donde no haya guardado nada. Sin fallback a demo.
     """
     from app.services import job_service as jobs
+    from app.services.search_profiles import GUEST_OWNER
     from app.services.search_profiles import _is_guest
 
     # Determinar qué perfil usar
@@ -156,8 +157,8 @@ def get_profile_for_cv(db=None, user_id=None, email=None) -> dict:
         rich.setdefault("certifications", [])
     else:
         # Invitado: usar datos demo (copia: no mutar lo de job_service)
-        flat = jobs.get_profile_for(db, "__guest__", "")
-        rich = dict(jobs.get_rich_profile_for(db, "__guest__", ""))
+        flat = jobs.get_profile_for(db, GUEST_OWNER, "")
+        rich = dict(jobs.get_rich_profile_for(db, GUEST_OWNER, ""))
     
     flat = {k: v for k, v in flat.items() if not k.startswith("_")}
     return to_display_profile(flat, rich)

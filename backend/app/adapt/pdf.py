@@ -64,13 +64,18 @@ def _trigger_background_install() -> None:
 def _browser_present() -> bool:
     """True si el ejecutable existe (sin lanzar nada: 0 RAM)."""
     try:
-        import os
-
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as runner:
-            path = runner.chromium.executable_path
-        return bool(path) and os.path.exists(path)
+            path = Path(runner.chromium.executable_path)
+        if path.exists():
+            return True
+        # Con --only-shell se instala solo el Chromium sin ventana, en
+        # una carpeta hermana: .../chromium_headless_shell-<version>/.
+        build = path.parent.parent
+        version = build.name.rpartition("-")[2]
+        shell = build.parent / f"chromium_headless_shell-{version}"
+        return (shell / "INSTALLATION_COMPLETE").exists()
     except Exception:  # noqa: BLE001
         return False
 

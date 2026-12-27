@@ -5,11 +5,13 @@ search_profiles, discovery (con /jobs/search y /search/stream)
 y jobs (con /jobs/{job_id}) al final para no capturar /search.
 """
 from contextlib import asynccontextmanager
+import logging
 
 from fastapi import Depends
 from fastapi import FastAPI
 from fastapi import Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.config import APP_NAME
 from app.config import FRONTEND_ORIGINS
@@ -38,11 +40,14 @@ from app.routers import profiles as profiles_router
 from app.routers import search_profiles as search_profiles_router
 from app.routers import system as system_router
 from app.routers import telegram as telegram_router
+from app.routers.common import failure
 from app.routers.common import require_session
 # Re-export para compatibilidad con tests que parchan app.main.get_scraper
 from app.scraper.registry import available_sources  # noqa: F401
 from app.scraper.registry import get_scraper  # noqa: F401
 from app.services.job_service import backfill_fingerprints
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -138,6 +143,19 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=APP_NAME, version="0.5.0", lifespan=lifespan)
+
+@app.middleware("http")
+async def readable_errors(request: Request, call_next):
+    """Una falla inesperada tambien responde JSON. Va antes de CORS: sin
+    esos headers el navegador la mostraria como falta de conexion."""
+    try:
+        return await call_next(request)
+    except Exception as error:  # noqa: BLE001
+        logger.exception("Fallo en %s %s", request.method, request.url.path)
+        status, detail, headers = failure(error)
+        return JSONResponse(
+            {"detail": detail}, status_code=status, headers=headers)
+
 
 app.add_middleware(
     CORSMiddleware,

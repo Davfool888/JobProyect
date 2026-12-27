@@ -309,6 +309,14 @@ def download_adapt_cv(
         raise HTTPException(status_code=404, detail="Oferta no encontrada.")
     from app.config import ADAPT_CVS_DIR
 
+    from app.adapt.jobs import get_adapt_status
+
+    if get_adapt_status(db, job.id, uid, email).get(
+            "status") == "processing":
+        # A medio hacer puede tener mas paginas de la cuenta.
+        raise HTTPException(
+            status_code=409,
+            detail="Tu PDF todavía se está creando. Espera unos segundos.")
     target = adapt_dir(job.id, uid, email) / (f"cv.{format}")
     try:
         target.resolve().relative_to(ADAPT_CVS_DIR.resolve())

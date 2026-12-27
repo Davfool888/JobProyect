@@ -8,6 +8,7 @@ import {
   Mail,
   Plus,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -15,6 +16,7 @@ import { useToast } from "../../hooks/useToast";
 import { errorText } from "../../services/api";
 import {
   addQuestion,
+  autoAnswer,
   cvPath,
   deleteApplication,
   fetchApplication,
@@ -71,6 +73,11 @@ function QuestionField({
           <X size={14} />
         </button>
       </div>
+      {question.auto && (
+        <p className="auto-note">
+          <Sparkles size={13} /> La respondimos con tu perfil. Revísala.
+        </p>
+      )}
       <div className="question-answer">
         {question.kind === "choice" ? (
           <select
@@ -100,6 +107,17 @@ function QuestionField({
             onChange={(e) => setText(e.target.value)}
             onBlur={() => commit(text)}
           />
+        )}
+        {question.auto && (
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="La respuesta está bien"
+            title="Está bien así"
+            onClick={() => onSave(text.trim())}
+          >
+            <Check size={14} />
+          </button>
         )}
         <button
           className="icon-btn"
@@ -141,9 +159,17 @@ export function ApplicationPanel({
   const [viewing, setViewing] = useState(false);
   const [extra, setExtra] = useState("");
   const [note, setNote] = useState(app.note);
+  const [answering, setAnswering] = useState(false);
   const portal = sourceName(app.source);
   const isSent = app.stage !== "por_enviar";
   const working = app.cv.status === "processing";
+  // Las pendientes salen de una en una; las aplazadas quedan al final.
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const answered = app.questions.filter((q) => q.answer.trim());
+  const pending = app.questions
+    .filter((q) => !q.answer.trim())
+    .sort((a, b) => skipped.indexOf(a.id) - skipped.indexOf(b.id));
+  const currentQuestion = pending.at(0);
 
   const apply = async (work: Promise<Application>, done?: string) => {
     try {
@@ -151,6 +177,36 @@ export function ApplicationPanel({
       if (done) toast(done);
     } catch (error) {
       toast(errorText(error), { tone: "error" });
+    }
+  };
+
+  const field = (q: Question) => (
+    <QuestionField
+      key={q.id}
+      question={q}
+      onSave={(answer) => void apply(saveAnswers(id, { [q.id]: answer }))}
+      onRemove={() => void apply(removeQuestion(id, q.id))}
+    />
+  );
+
+  const autoFill = async () => {
+    const before = app.pending_questions;
+    setAnswering(true);
+    try {
+      const next = await autoAnswer(id);
+      onChange(next);
+      const filled = before - next.pending_questions;
+      toast(
+        filled
+          ? `Respondimos ${filled} con tu perfil. Revísalas antes de enviarlas.`
+          : next.ai_available
+            ? "Tu perfil no alcanza para responder las que faltan."
+            : "Tu perfil no alcanza para responderlas. Con una clave de IA en Ajustes podemos redactar más.",
+      );
+    } catch (error) {
+      toast(errorText(error), { tone: "error" });
+    } finally {
+      setAnswering(false);
     }
   };
 
@@ -310,21 +366,68 @@ export function ApplicationPanel({
         <h4>
           Preguntas
           {app.pending_questions > 0 && (
-            <span className="count-pill">{app.pending_questions} por responder</span>
+            <span className="count-pill">
+              {app.pending_questions} por responder
+            </span>
           )}
         </h4>
         <p className="card-sub">
           Las que trae la oferta y las que suelen hacer los portales. Tus
           respuestas se guardan solas y se reutilizan en las próximas.
         </p>
-        {app.questions.map((q) => (
-          <QuestionField
-            key={q.id}
-            question={q}
-            onSave={(answer) => void apply(saveAnswers(id, { [q.id]: answer }))}
-            onRemove={() => void apply(removeQuestion(id, q.id))}
-          />
-        ))}
+        {pending.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm auto-btn"
+            disabled={answering}
+            onClick={() => void autoFill()}
+          >
+            {answering ? <span className="spinner" /> : <Sparkles />}
+            {answering ? "Respondiendo…" : "Responder con mi perfil"}
+          </button>
+        )}
+        {currentQuestion && (
+          <div className="ask" key={currentQuestion.id}>
+            <p className="ask-count">
+              {app.questions.length - pending.length} de {app.questions.length}{" "}
+              respondidas
+            </p>
+            {field(currentQuestion)}
+            <div className="row">
+              {/* Al salir del campo la respuesta se guarda y pasa a la otra. */}
+              <button type="button" className="btn btn-primary btn-sm">
+                Guardar respuesta
+              </button>
+              {pending.length > 1 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() =>
+                    setSkipped((s) => [
+                      ...s.filter((x) => x !== currentQuestion.id),
+                      currentQuestion.id,
+                    ])
+                  }
+                >
+                  Después
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+        {answered.length > 0 && (
+          <details
+            className="more"
+            open={answered.some((q) => q.auto) || !currentQuestion}
+          >
+            <summary>
+              {answered.length === 1
+                ? "Ver tu respuesta"
+                : `Ver tus ${answered.length} respuestas`}
+            </summary>
+            {answered.map(field)}
+          </details>
+        )}
         <form
           className="term-add"
           onSubmit={(e) => {
@@ -409,7 +512,10 @@ export function ApplicationPanel({
             <ExternalLink /> Ver en {portal}
           </a>
         )}
-        <button className="btn btn-danger-ghost btn-sm" onClick={() => void remove()}>
+        <button
+          className="btn btn-danger-ghost btn-sm"
+          onClick={() => void remove()}
+        >
           <Trash2 /> Quitar postulación
         </button>
       </div>

@@ -1,5 +1,6 @@
 """Helpers compartidos (Fase 1: movidos de app/main.py sin cambios)."""
 from datetime import datetime
+import logging
 from typing import Any
 
 from fastapi import HTTPException
@@ -7,6 +8,8 @@ from fastapi import Request
 from pydantic import BaseModel
 
 from app.database.models import PDFConfig
+
+logger = logging.getLogger(__name__)
 
 
 def _json_list(value) -> list:
@@ -131,32 +134,30 @@ def _pdf_config_to_out(cfg) -> PDFConfigOut:
     )
 
 
-def db_read(fn, what="leer la base de datos"):
-    """Ejecuta una lectura de BD mapeando fallos a HTTPException.
+def failure(error: Exception, what: str = "completar la acción") -> tuple:
+    """(estado, mensaje, headers) para una falla inesperada. El detalle
+    tecnico va al registro del servidor, no a la pantalla."""
+    text = str(error)
+    logger.error("No se pudo %s: %s: %s", what, type(error).__name__,
+                 text[:500])
+    if ("429" in text or "Quota exceeded" in text
+            or "ResourceExhausted" in type(error).__name__):
+        return 503, ("La base de datos llegó a su cuota gratuita de hoy. "
+                     "Vuelve a intentarlo más tarde."), {"Retry-After": "300"}
+    return 502, (f"No se pudo {what}. Inténtalo de nuevo en un "
+                 "momento."), None
 
-    Las excepciones crudas (ej. 429 de Firestore) suben como 500 en
-    texto plano SIN headers CORS, y el navegador las reporta como un
-    falso "bloqueo CORS". Con HTTPException la respuesta sí lleva CORS
-    y el frontend muestra el error real (ErrorState) en vez de fallar
-    en silencio.
-    """
+
+def db_read(fn, what="leer la base de datos"):
+    """Ejecuta una lectura y convierte sus fallos en un mensaje claro."""
     try:
         return fn()
     except HTTPException:
         raise
     except Exception as error:  # noqa: BLE001
-        text = str(error)
-        if ("429" in text or "Quota exceeded" in text
-                or "ResourceExhausted" in type(error).__name__):
-            raise HTTPException(
-                status_code=503,
-                detail="Firestore sin cuota (429). Espera al reset diario "
-                       "o revisa el plan en Firebase Console. Reintenta en "
-                       "unos minutos.",
-                headers={"Retry-After": "300"})
+        status, detail, headers = failure(error, what)
         raise HTTPException(
-            status_code=502,
-            detail=f"No se pudo {what}: {text[:200]}")
+            status_code=status, detail=detail, headers=headers) from error
 
 
 def _no_session() -> tuple:

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { SuggestInput } from "../forms/SuggestInput";
-import { Sheet, Switch, TermInput } from "../ui";
+import { ChoiceChips, Sheet, Switch, TermInput } from "../ui";
 import { useData } from "../../hooks/useData";
 import { useToast } from "../../hooks/useToast";
 import { errorText } from "../../services/api";
@@ -18,6 +18,13 @@ const UNITS = [
   { minutes: 1, label: "minutos" },
   { minutes: 60, label: "horas" },
   { minutes: 1440, label: "días" },
+];
+
+const MODALITIES: Array<[string, string]> = [
+  ["", "Cualquiera"],
+  ["Presencial", "Presencial"],
+  ["Híbrido", "Híbrido"],
+  ["Remoto", "Remoto"],
 ];
 
 const NEW: Partial<SearchProfile> = {
@@ -125,8 +132,30 @@ export function SearchForm({
         <SuggestInput
           value={form.title ?? ""}
           onChange={(title) => set({ title })}
-          options={catalogs.data?.professional_titles.map((t) => t.label) ?? TITLES}
+          options={
+            catalogs.data?.professional_titles.map((t) => t.label) ?? TITLES
+          }
+          title="Cargo que buscas"
           placeholder="Analista de datos"
+        />
+      </div>
+      <div className="field">
+        <label>Ciudad</label>
+        <SuggestInput
+          value={form.location ?? ""}
+          onChange={(location) => set({ location })}
+          options={cities}
+          title="Ciudad"
+          placeholder="Todo el país"
+        />
+      </div>
+      <div className="field">
+        <label>Modalidad</label>
+        <ChoiceChips
+          label="Modalidad"
+          value={form.modality ?? ""}
+          options={MODALITIES}
+          onChange={(modality) => set({ modality: modality ?? "" })}
         />
       </div>
       <div className="field">
@@ -172,73 +201,54 @@ export function SearchForm({
           />
         </div>
       </div>
-      <div className="form-grid">
-        <label>
-          Ciudad
-          <SuggestInput
-            value={form.location ?? ""}
-            onChange={(location) => set({ location })}
-            options={cities}
-            placeholder="Todo el país"
-          />
-        </label>
-        <label>
-          Modalidad
-          <select
-            className="select"
-            value={form.modality ?? ""}
-            onChange={(e) => set({ modality: e.target.value })}
-          >
-            <option value="">Cualquiera</option>
-            {["Presencial", "Híbrido", "Remoto"].map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Publicadas en
-          <select
-            className="select"
-            value={form.max_age_days ?? 0}
-            onChange={(e) => set({ max_age_days: Number(e.target.value) })}
-          >
-            <option value={1}>el último día</option>
-            <option value={3}>los últimos 3 días</option>
-            <option value={7}>la última semana</option>
-            <option value={14}>las últimas 2 semanas</option>
-            <option value={30}>el último mes</option>
-            <option value={0}>cualquier fecha</option>
-          </select>
-        </label>
-        <label>
-          Nombre de la búsqueda
-          <input
-            className="input"
-            value={form.name ?? ""}
-            onChange={(e) => set({ name: e.target.value })}
-            placeholder={form.title || "Opcional"}
-          />
-        </label>
-      </div>
-      <fieldset className="checks">
-        <legend>Portales (ninguno marcado = los recomendados)</legend>
-        {sources.data?.map((s) => (
-          <label key={s}>
-            <input
-              type="checkbox"
-              checked={chosen.includes(s)}
-              onChange={() =>
-                set({
-                  sources: chosen.includes(s)
-                    ? chosen.filter((x) => x !== s)
-                    : [...chosen, s],
-                })
-              }
-            />
-            {sourceName(s)}
+      <details className="more">
+        <summary>Portales, fecha de publicación y nombre</summary>
+        <div className="form-grid">
+          <label>
+            Publicadas en
+            <select
+              className="select"
+              value={form.max_age_days ?? 0}
+              onChange={(e) => set({ max_age_days: Number(e.target.value) })}
+            >
+              <option value={1}>el último día</option>
+              <option value={3}>los últimos 3 días</option>
+              <option value={7}>la última semana</option>
+              <option value={14}>las últimas 2 semanas</option>
+              <option value={30}>el último mes</option>
+              <option value={0}>cualquier fecha</option>
+            </select>
           </label>
-        ))}
-      </fieldset>
+          <label>
+            Nombre de la búsqueda
+            <input
+              className="input"
+              value={form.name ?? ""}
+              onChange={(e) => set({ name: e.target.value })}
+              placeholder={form.title || "Opcional"}
+            />
+          </label>
+        </div>
+        <fieldset className="checks">
+          <legend>Portales (ninguno marcado = los recomendados)</legend>
+          {sources.data?.map((s) => (
+            <label key={s}>
+              <input
+                type="checkbox"
+                checked={chosen.includes(s)}
+                onChange={() =>
+                  set({
+                    sources: chosen.includes(s)
+                      ? chosen.filter((x) => x !== s)
+                      : [...chosen, s],
+                  })
+                }
+              />
+              {sourceName(s)}
+            </label>
+          ))}
+        </fieldset>
+      </details>
       <details className="more">
         <summary>Omitir empresas o palabras solo en esta búsqueda</summary>
         <div className="field">

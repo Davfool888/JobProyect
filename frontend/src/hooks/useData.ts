@@ -9,6 +9,11 @@ export function clearData(): void {
   cache.clear();
 }
 
+/** Olvida un dato que acaba de cambiar para leerlo de nuevo. */
+export function dropData(key: string): void {
+  cache.delete(key);
+}
+
 interface Result<T> {
   key: string;
   data: T | null;

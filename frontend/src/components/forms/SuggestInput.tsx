@@ -73,7 +73,7 @@ export function SuggestInput({
         value={value}
         placeholder={placeholder}
         title={title}
-        aria-label={title ?? placeholder}
+        aria-label={title}
         disabled={disabled}
         role="combobox"
         aria-expanded={open}

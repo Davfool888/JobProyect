@@ -80,13 +80,19 @@ export function LiveSearch() {
         <SuggestInput
           value={q}
           onChange={setQ}
-          options={catalogs.data?.professional_titles.map((t) => t.label) ?? TITLES}
+          options={
+            catalogs.data?.professional_titles.map((t) => t.label) ?? TITLES
+          }
+          title="Cargo o palabra clave"
           placeholder="Cargo o palabra clave"
         />
         <SuggestInput
           value={city}
           onChange={setCity}
-          options={catalogs.data?.cities.map((c) => c.label) ?? COLOMBIAN_CITIES}
+          options={
+            catalogs.data?.cities.map((c) => c.label) ?? COLOMBIAN_CITIES
+          }
+          title="Ciudad"
           placeholder="Todo el país"
         />
         <select

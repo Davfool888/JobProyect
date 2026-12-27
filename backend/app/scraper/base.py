@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 from datetime import timedelta
+from datetime import timezone
 import hashlib
 import logging
 import re
@@ -133,9 +134,8 @@ def job_posted_at(job: dict, now: datetime | None = None) -> datetime | None:
         return published
     if isinstance(published, str) and published.strip():
         try:
-            return datetime.fromisoformat(
-                published.replace("Z", "+00:00")
-            ).replace(tzinfo=None)
+            return _naive_utc(datetime.fromisoformat(
+                published.replace("Z", "+00:00")))
         except ValueError:
             pass
     return parse_posted_datetime(job.get("published_text"), now=now)
@@ -175,12 +175,27 @@ def fingerprint_of(title: str | None, company: str | None,
 
 
 _RELATIVE_RE = re.compile(
-    r"hace\s+(\d+)\s*(minuto|hora|d[ií]a|semana|mes)",
+    r"(?:hace\s+(?:m[aá]s\s+de\s+)?|m[aá]s\s+de\s+)(\d+|una?)\s*"
+    r"(minuto|hora|d[ií]a|semana|mes|a[nñ]o)",
     re.IGNORECASE,
 )
 _JUST_NOW_RE = re.compile(
-    r"^(hoy|ayer|reci[eé]n|ahora|justo ahora|nueva?)$", re.IGNORECASE
+    r"^(publicad[oa]\s+)?(hoy\b|(reci[eé]n|ahora|justo ahora|nueva?)$)",
+    re.IGNORECASE,
 )
+_MONTHS = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+           "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+_LONG_DATE_RE = re.compile(
+    rf"\b(\d{{1,2}})\s+de\s+({'|'.join(_MONTHS)})(?:\s+(?:de|del)\s+(\d{{4}}))?",
+    re.IGNORECASE,
+)
+
+
+def _naive_utc(value: datetime) -> datetime:
+    """La app guarda las fechas en UTC sin zona."""
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _parse_ymd(year: int, month: int, day: int) -> datetime | None:
@@ -205,12 +220,13 @@ def parse_posted_datetime(raw: str | None,
     text = clean_text(raw)
 
     # ISO: primero datetime completo (conserva hora), luego solo fecha.
-    iso_full = re.search(r"\d{4}-\d{1,2}-\d{1,2}T\d{1,2}:\d{2}(:\d{2})?", text)
+    iso_full = re.search(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{3})?)?"
+        r"(Z|[+-]\d{2}:\d{2})?", text)
     if iso_full:
         try:
-            return datetime.fromisoformat(
-                iso_full.group(0).replace("Z", "+00:00")
-            ).replace(tzinfo=None)
+            return _naive_utc(datetime.fromisoformat(
+                iso_full.group(0).replace("Z", "+00:00")))
         except ValueError:
             pass
     iso = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", text)
@@ -232,14 +248,15 @@ def parse_posted_datetime(raw: str | None,
             pass
 
     low = text.lower()
-    if low.startswith("ayer"):
+    if re.match(r"(publicad[oa]\s+)?ayer\b", low):
         return now - timedelta(days=1)
     if _JUST_NOW_RE.match(low):
         return now
 
     match = _RELATIVE_RE.search(text)
     if match:
-        amount = int(match.group(1))
+        word = match.group(1).lower()
+        amount = 1 if word.startswith("un") else int(word)
         unit = match.group(2).lower()
         if unit.startswith("minuto"):
             return now - timedelta(minutes=amount)
@@ -251,7 +268,19 @@ def parse_posted_datetime(raw: str | None,
             return now - timedelta(weeks=amount)
         if unit.startswith("mes"):
             return now - timedelta(days=30 * amount)
+        return now - timedelta(days=365 * amount)
 
+    long_date = _LONG_DATE_RE.search(text)
+    if long_date:
+        month = _MONTHS.index(long_date.group(2).lower()) + 1
+        day = int(long_date.group(1))
+        if long_date.group(3):
+            return _parse_ymd(int(long_date.group(3)), month, day)
+        found = _parse_ymd(now.year, month, day)
+        # Sin año: "15 de diciembre" leido en enero es del año pasado.
+        if found and found > now + timedelta(days=1):
+            found = _parse_ymd(now.year - 1, month, day)
+        return found
     return None
 
 

@@ -3,6 +3,8 @@
 URLs verificadas (sep-2026):
   listado: https://www.magneto365.com/co/trabajos/ofertas-empleo-de-{slug}
            ej: ofertas-empleo-de-desarrollador-software
+  ciudad:  https://www.magneto365.com/co/trabajos/buscar/{slug}-en-{ciudad}
+           (busqueda por texto, dic-2026)
   detalle: https://www.magneto365.com/co/empleos/{slug}-{id}
 
 Tarjeta (server-rendered):
@@ -11,10 +13,15 @@ Tarjeta (server-rendered):
     h3                          -> "Empresa | Contrato"
     p (con $)                   -> salario
     p (sin $)                   -> ubicacion
+
+La fecha no esta en la tarjeta: viaja en los datos que el servidor
+incrusta en la pagina ("rows", con id y publishDate de cada oferta).
 """
 from __future__ import annotations
 
+import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from urllib.parse import urljoin
@@ -38,8 +45,33 @@ def _strip_fragment(url: str) -> str:
     return url.split("#")[0].split("?")[0]
 
 
+def parse_magneto_dates(html: str) -> dict[str, str]:
+    """Fechas del listado: {id de la oferta: publishDate}."""
+    text = ""
+    for chunk in re.findall(
+        r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', html
+    ):
+        try:
+            text += json.loads(chunk)
+        except ValueError:
+            continue
+
+    dates: dict[str, str] = {}
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r'"rows":(?=\[)', text):
+        try:
+            rows, _ = decoder.raw_decode(text, match.end())
+        except ValueError:
+            continue
+        for row in rows:
+            if isinstance(row, dict) and row.get("id") and row.get("publishDate"):
+                dates[str(row["id"])] = str(row["publishDate"])
+    return dates
+
+
 def parse_magneto_cards(html: str, base_url: str) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
+    dates = parse_magneto_dates(html)
     jobs: list[dict] = []
     seen: set[str] = set()
 
@@ -77,10 +109,14 @@ def parse_magneto_cards(html: str, base_url: str) -> list[dict]:
             text = clean_text(p.get_text(" ", strip=True))
             if not text:
                 continue
-            if "$" in text and not salary:
+            # "Salario a convenir" no lleva $, pero tampoco es la ciudad.
+            if not salary and ("$" in text or text.lower().startswith("salario")):
                 salary = text.rstrip(",")
             elif not location:
                 location = text
+
+        # La URL termina en el id de la oferta: con el se busca su fecha.
+        published_text = dates.get(url.rstrip("/").rsplit("-", 1)[-1], "")
 
         jobs.append(
             {
@@ -91,8 +127,8 @@ def parse_magneto_cards(html: str, base_url: str) -> list[dict]:
                 "description": "",
                 "salary": salary,
                 "contract": contract,
-                "published_text": "",
-                "published_at": None,
+                "published_text": published_text,
+                "published_at": parse_posted_datetime(published_text),
                 "source": "magneto",
             }
         )
@@ -205,23 +241,35 @@ class MagnetoScraper(BaseScraper):
                 seen.append(c)
         return seen
 
-    def _resolve_listing(self, query: str) -> tuple[str, str]:
-        """Devuelve (html, slug_usado) del primer slug que resuelva (200).
-        Lanza RuntimeError si ninguno resuelve."""
-        last_error: Exception | None = None
-        for slug in self._candidate_slugs(query):
-            url = f"{self.base_url}/co/trabajos/ofertas-empleo-de-{slug}"
+    def _resolve_listing(
+        self, query: str, location: str | None = None
+    ) -> tuple[str, str]:
+        """Devuelve (html, url_usada) del primer listado que resuelva
+        (200 con ofertas): el de la ciudad, si se pide, y luego las
+        categorias nacionales. Lanza RuntimeError si ninguno resuelve."""
+        base = f"{self.base_url}/co/trabajos"
+        urls = [
+            f"{base}/ofertas-empleo-de-{slug}"
+            for slug in self._candidate_slugs(query)
+        ]
+        city = slugify_query((location or "").split(",")[0])
+        if city:
+            urls.insert(0, f"{base}/buscar/{slugify_query(query)}-en-{city}")
+
+        reason = ""
+        for url in urls:
             try:
                 response = self.session.get(url, timeout=25)
                 if response.status_code == 200 and "mg_job_card" in response.text:
-                    logger.info("Magneto resolvio categoria '%s'", slug)
-                    return response.text, slug
-                last_error = RuntimeError(f"HTTP {response.status_code}: {url}")
+                    logger.info("Magneto resolvio %s", url)
+                    return response.text, url
+                reason = f"HTTP {response.status_code}"
             except requests.RequestException as error:
-                last_error = error
+                reason = type(error).__name__
+            logger.info("Magneto no resolvio %s (%s)", url, reason)
             time.sleep(self.delay)
         raise RuntimeError(
-            f"Magneto no tiene categoria para '{query}': {last_error}"
+            f"Magneto no tiene ofertas para la busqueda '{query}' ({reason})"
         )
 
     @staticmethod
@@ -252,19 +300,16 @@ class MagnetoScraper(BaseScraper):
         all_jobs: list[dict] = []
         seen: set[str] = set()
 
-        # Pagina 1 resuelve la categoria (con fallback de slugs);
-        # paginas 2+ reutilizan el slug resuelto.
-        html, slug = self._resolve_listing(query)
+        # Pagina 1 resuelve el listado (ciudad o categoria, con
+        # fallback de slugs); paginas 2+ reutilizan la URL resuelta.
+        html, listing_url = self._resolve_listing(query, location)
         pages_html = {1: html}
 
         for page in range(1, max_pages + 1):
             if page in pages_html:
                 html = pages_html[page]
             else:
-                url = (
-                    f"{self.base_url}/co/trabajos/"
-                    f"ofertas-empleo-de-{slug}?page={page}"
-                )
+                url = f"{listing_url}?page={page}"
                 logger.info("Consultando %s", url)
                 html = self._get(url)
             jobs = parse_magneto_cards(html, self.base_url)
@@ -298,7 +343,7 @@ class MagnetoScraper(BaseScraper):
                         error,
                     )
 
-        # Magneto lista a nivel nacional: filtra por ciudad aqui.
+        # El listado puede traer otras ciudades: el filtro final va siempre.
         return filter_by_location(all_jobs, location)
 
     def get_job_detail(self, url: str) -> dict:

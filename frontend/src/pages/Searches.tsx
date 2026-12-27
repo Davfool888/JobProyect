@@ -106,7 +106,8 @@ function SearchCard({
       </p>
       {search.last_error && (
         <p className="step-error">
-          En la última búsqueda algún portal no respondió.
+          En la última búsqueda no respondió:{" "}
+          {search.last_error.split(", ").map(sourceName).join(", ")}.
         </p>
       )}
       <div className="row">

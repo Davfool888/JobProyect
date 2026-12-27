@@ -27,7 +27,9 @@ PROFILE_FIELDS = (
 )
 
 # Dueño compartido de todo lo demo/test de invitados (anonimos).
-GUEST_OWNER = "__guest__"
+# (Firestore reserva los identificadores del tipo "__algo__".)
+GUEST_OWNER = "guest-demo"
+_OLD_GUEST_OWNER = "__guest__"
 
 # Antigüedad maxima permitida en perfiles (dias). 0 = sin limite.
 MAX_AGE_DAYS_LIMIT = 60
@@ -357,7 +359,7 @@ def _visible(profile: dict, uid: str | None, email: str | None) -> bool:
             "owner_uid") in (None, "", uid)
     if _is_guest(uid, email):
         return bool(profile.get("is_demo")) or (
-            profile.get("owner_uid") == GUEST_OWNER)
+            profile.get("owner_uid") in (GUEST_OWNER, _OLD_GUEST_OWNER))
     return profile.get("owner_uid") == uid
 
 

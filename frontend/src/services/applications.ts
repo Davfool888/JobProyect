@@ -8,6 +8,8 @@ export interface Question {
   options: string[];
   hint: string;
   answer: string;
+  /** La puso la app con el perfil; falta que la persona la revise. */
+  auto?: boolean;
 }
 
 /** Comparación entre lo que pide la oferta y el PDF ya generado. */
@@ -43,6 +45,7 @@ export interface Application {
     message?: string;
     report?: CvReport;
   };
+  ai_available?: boolean;
   events: Array<{ at: string; type: string; stage?: string }>;
 }
 
@@ -94,6 +97,15 @@ export const fetchAnalysis = async () =>
 
 export const startApplication = async (id: string) =>
   (await api.post<Application>(at(id))).data;
+
+/** Ya se postuló en el portal: solo se registra. */
+export const recordSent = async (id: string) =>
+  (await api.post<Application>(at(id), null, { params: { sent: true } })).data;
+
+export const autoAnswer = async (id: string) =>
+  (await api.post<Application>(`${at(id)}/answers/auto`, null, {
+    timeout: 90000,
+  })).data;
 
 export const updateApplication = async (
   id: string,

@@ -6,7 +6,16 @@ import type {
   TailorResult,
 } from "../types/profile";
 
+// Guardado en curso al salir de la página: las lecturas lo esperan para
+// no mostrar (ni volver a guardar) datos viejos.
+let leaving: Promise<unknown> = Promise.resolve();
+
+export function saveOnLeave(work: Promise<unknown>): void {
+  leaving = work.catch(() => undefined);
+}
+
 export async function fetchProfile(): Promise<Profile> {
+  await leaving;
   const { data } = await api.get<Profile>("/profile");
   return data;
 }
@@ -17,6 +26,11 @@ export async function saveProfile(profile: Profile): Promise<Profile> {
 }
 
 export async function fetchFullProfile(): Promise<RichProfile> {
+  await leaving;
+  return readFullProfile();
+}
+
+async function readFullProfile(): Promise<RichProfile> {
   const { data } = await api.get<RichProfile>("/profile/full");
   return data;
 }
@@ -26,6 +40,17 @@ export async function saveFullProfile(
 ): Promise<{ profile: RichProfile; warnings: string[] }> {
   const { data } = await api.put("/profile/full", profile);
   return data;
+}
+
+/** Los datos sencillos y el detalle, sin pisar el resto de `personal`. */
+export async function saveBothProfiles(
+  flat: Profile,
+  contact: Record<string, string>,
+  rich: Partial<RichProfile>,
+): Promise<void> {
+  await saveProfile(flat);
+  const { personal } = await readFullProfile();
+  await saveFullProfile({ ...rich, personal: { ...personal, ...contact } });
 }
 
 export async function tailorJob(jobId: number | string): Promise<TailorResult> {

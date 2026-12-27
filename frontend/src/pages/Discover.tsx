@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import {
   Ban,
   Bookmark,
+  CheckCheck,
   Layers,
   RotateCcw,
   Send,
@@ -37,6 +38,7 @@ import { useToast } from "../hooks/useToast";
 import { errorText } from "../services/api";
 import {
   deleteApplication,
+  recordSent,
   startApplication,
   type Application,
 } from "../services/applications";
@@ -49,7 +51,7 @@ import {
 import { blockTerm, canBlock } from "../services/searchConfig";
 import { plural } from "../utils/format";
 
-type Move = "apply" | "discard" | "save";
+type Move = "apply" | "discard" | "save" | "sent";
 const THRESHOLD = 110;
 
 function Card({ offer }: { offer: Offer }) {
@@ -151,7 +153,11 @@ export default function Discover() {
     setDrag({ x: 0, y: 0, on: false });
     try {
       if (move === "apply") setPanel(await startApplication(offer.id));
-      else await setOfferStatus(offer.id, move === "save" ? "kept" : "discarded");
+      else if (move === "sent") {
+        await recordSent(offer.id);
+        toast("Quedó en tus postulaciones enviadas.");
+      } else
+        await setOfferStatus(offer.id, move === "save" ? "kept" : "discarded");
       if (deck.length <= 5 && left > deck.length) reload();
     } catch (error) {
       restore(offer.id);
@@ -180,7 +186,8 @@ export default function Discover() {
     const { offer, move } = last;
     setLast(null);
     try {
-      if (move === "apply") await deleteApplication(offer.id);
+      if (move === "apply" || move === "sent")
+        await deleteApplication(offer.id);
       else await setOfferStatus(offer.id, "new");
       restore(offer.id);
     } catch (error) {
@@ -272,7 +279,9 @@ export default function Discover() {
     <Page
       title="Descubrir"
       subtitle={
-        page.data ? plural(left, "oferta por revisar", "ofertas por revisar") : ""
+        page.data
+          ? plural(left, "oferta por revisar", "ofertas por revisar")
+          : ""
       }
       narrow
       actions={
@@ -414,6 +423,9 @@ export default function Discover() {
               <Ban />
             </button>
           </div>
+          <button className="link-btn deck-sent" onClick={() => decide("sent")}>
+            <CheckCheck size={15} /> Ya me postulé en el portal
+          </button>
           <p className="deck-hint">
             Desliza a la derecha para postularte y a la izquierda para
             descartar.

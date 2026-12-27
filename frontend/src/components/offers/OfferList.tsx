@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bookmark, RotateCcw, Send, X } from "lucide-react";
+import { Bookmark, CheckCheck, RotateCcw, Send, X } from "lucide-react";
 import { ApplicationPanel } from "../applications/ApplicationPanel";
 import { ErrorState, LoadingState } from "../jobs/States";
 import { useData } from "../../hooks/useData";
@@ -28,7 +28,10 @@ export function OfferList({
   const [shown, setShown] = useState({ key, size: STEP });
   const size = shown.key === key ? shown.size : STEP;
   const page = useData(`offers:${key}:${size}`, async () => {
-    const data = await fetchOffers({ ...query, page_size: Math.min(size, 100) });
+    const data = await fetchOffers({
+      ...query,
+      page_size: Math.min(size, 100),
+    });
     for (let n = 2; (n - 1) * 100 < size && data.items.length < data.total; n++)
       data.items.push(
         ...(await fetchOffers({ ...query, page_size: 100, page: n })).items,
@@ -57,10 +60,19 @@ export function OfferList({
           disabled={busy}
           onClick={() => void act.apply(offer)}
         >
-          <Send /> {offer.status === "applied" ? "Ver postulación" : "Postularme"}
+          <Send />{" "}
+          {offer.status === "applied" ? "Ver postulación" : "Postularme"}
         </button>
         {offer.status !== "applied" && (
           <>
+            <button
+              className="btn btn-ghost btn-sm"
+              disabled={busy}
+              title="Ya te postulaste en la página del portal"
+              onClick={() => void act.sent(offer)}
+            >
+              <CheckCheck /> Ya me postulé
+            </button>
             {offer.status !== "kept" && (
               <button
                 className="icon-btn"
@@ -75,7 +87,9 @@ export function OfferList({
             <button
               className="icon-btn"
               disabled={busy}
-              title={offer.status === "kept" ? "Quitar de guardadas" : "Descartar"}
+              title={
+                offer.status === "kept" ? "Quitar de guardadas" : "Descartar"
+              }
               aria-label={
                 offer.status === "kept"
                   ? `Quitar ${offer.title} de guardadas`

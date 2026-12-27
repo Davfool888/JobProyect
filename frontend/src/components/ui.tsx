@@ -144,7 +144,9 @@ export function Tabs<T extends string>({
           onClick={() => onChange(o.id)}
         >
           {o.label}
-          {o.count !== undefined && <span className="tab-count">{o.count}</span>}
+          {o.count !== undefined && (
+            <span className="tab-count">{o.count}</span>
+          )}
         </button>
       ))}
     </div>
@@ -152,12 +154,15 @@ export function Tabs<T extends string>({
 }
 
 /** Lista de textos cortos: Enter o coma agrega, la X quita. */
+const TERMS_SHOWN = 12;
+
 export function TermInput({
   values,
   onChange,
   placeholder,
   label,
   suggestions = [],
+  quick = [],
   disabled,
 }: {
   values: string[];
@@ -165,9 +170,13 @@ export function TermInput({
   placeholder?: string;
   label: string;
   suggestions?: string[];
+  /** Las más comunes, para agregarlas con un toque. */
+  quick?: string[];
   disabled?: boolean;
 }) {
   const [text, setText] = useState("");
+  const [all, setAll] = useState(false);
+  const shown = all ? values : values.slice(-TERMS_SHOWN);
   const listId = useId();
   const has = (term: string) =>
     values.some((v) => v.toLowerCase() === term.toLowerCase());
@@ -183,7 +192,7 @@ export function TermInput({
     <div className="terms">
       {values.length > 0 && (
         <div className="term-list">
-          {values.map((value) => (
+          {shown.map((value) => (
             <span className="term" key={value}>
               {value}
               <button
@@ -196,6 +205,15 @@ export function TermInput({
               </button>
             </span>
           ))}
+          {values.length > TERMS_SHOWN && (
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => setAll((v) => !v)}
+            >
+              {all ? "Ver menos" : `Ver las ${values.length}`}
+            </button>
+          )}
         </div>
       )}
       <div className="term-add">
@@ -232,8 +250,79 @@ export function TermInput({
           </datalist>
         )}
       </div>
+      {quick.some((q) => !has(q)) && (
+        <div className="chips-row">
+          {quick
+            .filter((q) => !has(q))
+            .map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="pick pick-add"
+                disabled={disabled}
+                onClick={() => onChange([...values, q])}
+              >
+                <Plus size={14} /> {q}
+              </button>
+            ))}
+        </div>
+      )}
     </div>
   );
+}
+
+/** Una sola opción entre pocas, a un toque. */
+export function ChoiceChips<T extends string | number>({
+  value,
+  options,
+  onChange,
+  label,
+  children,
+}: {
+  value: T | null;
+  options: Array<[value: T, label: string]>;
+  onChange: (value: T | null) => void;
+  label: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="chips-row" role="group" aria-label={label}>
+      {options.map(([id, text]) => (
+        <button
+          key={id}
+          type="button"
+          className="pick"
+          aria-pressed={id === value}
+          onClick={() => onChange(id === value ? null : id)}
+        >
+          {text}
+        </button>
+      ))}
+      {children}
+    </div>
+  );
+}
+
+/** Un número que sube desde cero la primera vez que se ve. */
+export function CountUp({ value }: { value: number }) {
+  const [shown, setShown] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const start = from.current;
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const began = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const t = still ? 1 : Math.min(1, Math.max(0, now - began) / 700);
+      const next = Math.round(start + (value - start) * (1 - (1 - t) ** 3));
+      from.current = next;
+      setShown(next);
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <>{shown.toLocaleString("es-CO")}</>;
 }
 
 export function Switch({

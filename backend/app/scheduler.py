@@ -74,6 +74,15 @@ def build_queries(profile: dict) -> list[str]:
     return queries[:MAX_QUERIES_PER_RUN]
 
 
+def _portal_errors(errors: list[str]) -> str | None:
+    """Que portales fallaron, para contarselo a la persona."""
+    from app.scraper.registry import SOURCES
+
+    failed = {e.split("/")[0].split(":")[0].split()[-1] for e in errors}
+    names = sorted(failed & set(SOURCES))
+    return ", ".join(names) or None
+
+
 def run_profile(profile_id, *, db=None, uid: str | None = None, email: str | None = None) -> dict:
     """Ejecuta un perfil: scraping + dedup + analisis. Devuelve resumen."""
     from app.services import job_service as jobs
@@ -195,6 +204,7 @@ def run_profile(profile_id, *, db=None, uid: str | None = None, email: str | Non
             profiles.touch_run(
                 db, profile_id, status="ok", found=summary["found"],
                 new=summary["new"], now=datetime.utcnow(),
+                error=_portal_errors(summary["errors"]),
             )
         finally:
             _running_profiles.discard(str(profile_id))

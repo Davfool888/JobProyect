@@ -27,9 +27,14 @@ def _check(kind: str) -> None:
         raise ValueError(f"Tipo de documento desconocido: {kind}")
 
 
+def _col(db, uid, kind):
+    # Firestore reserva los identificadores del tipo "__algo__".
+    return (db.collection("users").document(_key(uid).strip("_"))
+            .collection(kind))
+
+
 def _doc(db, uid, kind, doc_id):
-    return (db.collection("users").document(_key(uid))
-            .collection(kind).document(str(doc_id)))
+    return _col(db, uid, kind).document(str(doc_id))
 
 
 def get(db, uid: str | None, kind: str, doc_id) -> dict | None:
@@ -86,9 +91,8 @@ def list_all(db, uid: str | None, kind: str) -> dict[str, dict]:
     """{doc_id: data} de ese usuario."""
     _check(kind)
     if is_firestore(db):
-        col = (db.collection("users").document(_key(uid)).collection(kind))
         return {snap.id: json.loads((snap.to_dict() or {}).get("data") or "{}")
-                for snap in col.stream()}
+                for snap in _col(db, uid, kind).stream()}
     from app.database.models import UserDoc
 
     rows = db.query(UserDoc).filter(

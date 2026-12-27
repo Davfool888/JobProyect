@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Check, Layers, Radar } from "lucide-react";
 import { ErrorState, LoadingState } from "../components/jobs/States";
 import { OfferRow } from "../components/offers/OfferRow";
-import { Page } from "../components/ui";
+import { CountUp, Page } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { useData } from "../hooks/useData";
 import { fetchSummary } from "../services/offers";
@@ -85,7 +85,7 @@ export function Home() {
           <>
             <div>
               <p className="hero-n">
-                {data.deck_total.toLocaleString("es-CO")}
+                <CountUp value={data.deck_total} />
               </p>
               <p>
                 {data.deck_total === 1
@@ -102,8 +102,8 @@ export function Home() {
             <div>
               <h2>No tienes ofertas recientes por revisar</h2>
               <p>
-                Busca ahora, o <Link to="/descubrir">revisa las anteriores</Link>
-                .
+                Busca ahora, o{" "}
+                <Link to="/descubrir">revisa las anteriores</Link>.
               </p>
             </div>
             <Link className="btn btn-hero" to="/busquedas?ver=ahora">
@@ -115,19 +115,27 @@ export function Home() {
 
       <div className="stats">
         <Link to="/postulaciones">
-          <strong>{data.applications_to_send}</strong>
+          <strong>
+            <CountUp value={data.applications_to_send} />
+          </strong>
           <span>por enviar</span>
         </Link>
         <Link to="/postulaciones">
-          <strong>{data.applications_sent}</strong>
+          <strong>
+            <CountUp value={data.applications_sent} />
+          </strong>
           <span>enviadas</span>
         </Link>
         <Link to="/guardadas">
-          <strong>{data.saved}</strong>
+          <strong>
+            <CountUp value={data.saved} />
+          </strong>
           <span>guardadas</span>
         </Link>
         <Link to="/ofertas?orden=recientes&dias=7">
-          <strong>{data.found_this_week}</strong>
+          <strong>
+            <CountUp value={data.found_this_week} />
+          </strong>
           <span>encontradas esta semana</span>
         </Link>
       </div>

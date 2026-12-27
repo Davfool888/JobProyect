@@ -24,11 +24,6 @@ from pathlib import Path
 _locks_lock = threading.Lock()
 _running: set[str] = set()
 
-# Un "processing" mas viejo que esto se considera muerto (reinicio del
-# servidor con disco efimero, crash del worker).
-STALE_PROCESSING_SECONDS = 15 * 60
-
-
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -58,15 +53,13 @@ def _write_status(job_id, payload: dict, uid: str | None = None,
     tmp.replace(path)
 
 
-def _is_stale(status: dict | None) -> bool:
+def _is_stale(status: dict | None, key: str) -> bool:
+    """Un "processing" que este proceso no esta trabajando murio con un
+    reinicio del servidor: no hay que esperarlo."""
     if not status or status.get("status") != "processing":
         return True
-    try:
-        started = datetime.fromisoformat(str(status.get("started_at", "")))
-        age = (datetime.now(timezone.utc) - started).total_seconds()
-        return age > STALE_PROCESSING_SECONDS
-    except ValueError:
-        return True
+    with _locks_lock:
+        return key not in _running
 
 
 def _owner_status_key(uid: str | None, email: str | None,
@@ -92,19 +85,18 @@ def start_adapt_job(job_id, uid: str | None = None,
         if key in _running:
             return {"accepted": True, "job_id": str(job_id),
                     "status": "processing"}
-    current = _read_status(job_id, uid, email)
-    if current and current.get("status") == "processing" and not _is_stale(current):
-        return {"accepted": True, "job_id": str(job_id),
-                "status": "processing"}
-
-    _write_status(job_id, {
-        "status": "processing",
-        "job_id": str(job_id),
-        "started_at": _now_iso(),
-        "updated_at": _now_iso(),
-    }, uid, email)
-    with _locks_lock:
         _running.add(key)
+    try:
+        _write_status(job_id, {
+            "status": "processing",
+            "job_id": str(job_id),
+            "started_at": _now_iso(),
+            "updated_at": _now_iso(),
+        }, uid, email)
+    except OSError:
+        with _locks_lock:
+            _running.discard(key)
+        raise
     thread = threading.Thread(
         target=_run_in_background,
         args=(job_id, uid, email, preferred_provider), daemon=True)
@@ -143,8 +135,8 @@ def prevalidate_adapt_job(db, job_id, uid: str | None = None,
         if not _is_profile_complete(profile):
             raise AdaptError(
                 "PROFILE_INCOMPLETE",
-                "Debe completar su perfil antes de generar un CV adaptado. "
-                "Vaya a la sección de Perfil y complete los campos obligatorios.",
+                "Completa tu perfil antes de generar un CV adaptado. "
+                "Ve a la sección de Perfil y completa los campos obligatorios.",
                 http=400,
             )
 
@@ -164,14 +156,15 @@ def get_adapt_status(db, job_id, uid: str | None = None,
     status = _read_status(job.id, uid, email)
     if not status:
         return {"status": "idle", "job_id": job.id}
-    if status.get("status") == "processing" and _is_stale(status):
+    if status.get("status") == "processing" and _is_stale(
+            status, _owner_status_key(uid, email, job.id)):
         return {
             "status": "error",
             "job_id": job.id,
             "error": {
                 "code": "STALE_JOB",
-                "message": "El proceso se interrumpió (servidor reiniciado). "
-                           "Pulsa «Adaptar perfil» de nuevo.",
+                "message": "El servidor se reinició mientras se creaba el PDF. "
+                           "Vuelve a generarlo.",
             },
         }
     return {"job_id": job.id, **status}

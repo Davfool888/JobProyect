@@ -1,11 +1,12 @@
 import { Suspense } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
 import { ErrorState, LoadingState } from "../jobs/States";
 import { Sidebar } from "./Sidebar";
 
 export function Layout() {
   const { serverError, retry, user } = useAuth();
+  const { pathname } = useLocation();
   return (
     <div className="layout">
       <a className="skip-link" href="#contenido">
@@ -25,7 +26,10 @@ export function Layout() {
           </p>
         )}
         <Suspense fallback={<LoadingState />}>
-          <Outlet />
+          {/* La clave repite la entrada al cambiar de página. */}
+          <div className="page-enter" key={pathname}>
+            <Outlet />
+          </div>
         </Suspense>
       </main>
     </div>

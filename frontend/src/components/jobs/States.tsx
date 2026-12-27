@@ -24,8 +24,15 @@ export function EmptyState({
 export function LoadingState({ label = "Cargando…" }: { label?: string }) {
   return (
     <div className="loading" role="status">
-      <span className="spinner" />
-      {label}
+      <p>
+        <span className="spinner" />
+        {label}
+      </p>
+      <div className="skeleton" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
     </div>
   );
 }

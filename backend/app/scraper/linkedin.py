@@ -140,6 +140,7 @@ class LinkedinScraper(BaseScraper):
             {
                 "keywords": query.strip(),
                 "location": (location or "Colombia").strip() or "Colombia",
+                "sortBy": "DD",  # Las mas recientes primero.
                 "start": (page - 1) * 10,
             }
         )

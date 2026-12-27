@@ -1,0 +1,157 @@
+/* Animaciones. base.css las apaga si el equipo pide menos movimiento.
+   Los paneles usan "backwards" para no dejar un transform puesto:
+   eso descolocaría las hojas laterales que van fijas a la pantalla. */
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes from-right {
+  from {
+    opacity: 0;
+    transform: translateX(36px);
+  }
+}
+
+@keyframes from-left {
+  from {
+    opacity: 0;
+    transform: translateX(-36px);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dasharray: 0 100;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 120% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+:root {
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Entrada de cada página, bloque por bloque */
+.page-enter .card,
+.page-enter .hero {
+  animation: enter 0.45s var(--ease-out) backwards;
+}
+
+.page-enter .card:nth-child(2) {
+  animation-delay: 50ms;
+}
+
+.page-enter .card:nth-child(3) {
+  animation-delay: 100ms;
+}
+
+.page-enter .card:nth-child(n + 4) {
+  animation-delay: 150ms;
+}
+
+.tab-panel {
+  animation: enter 0.3s var(--ease-out) backwards;
+}
+
+.wizard-panel {
+  animation: from-right 0.38s var(--ease-out) backwards;
+}
+
+.wizard-panel.from-left {
+  animation-name: from-left;
+}
+
+.wizard-bar span {
+  transition: transform 0.6s var(--ease-out);
+}
+
+.wizard-dot {
+  transition:
+    background var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform 0.3s var(--ease-out);
+}
+
+.wizard-steps [aria-current] .wizard-dot {
+  transform: scale(1.08);
+}
+
+.wizard-done,
+.term {
+  animation: pop 0.25s var(--ease-out) backwards;
+}
+
+.ask {
+  animation: from-right 0.35s var(--ease-out) backwards;
+}
+
+.match-value {
+  animation: draw 0.8s var(--ease-out) backwards;
+}
+
+.bar > span {
+  transform-origin: left;
+  animation: grow 0.6s var(--ease-out) backwards;
+}
+
+/* La oferta que sigue avanza al frente del mazo */
+@keyframes next-card {
+  from {
+    transform: translateY(10px) scale(0.96);
+  }
+}
+
+.swipe-card:not(.swipe-behind) {
+  animation: next-card 0.28s var(--ease-out);
+}
+
+.skeleton span {
+  animation: shimmer 1.4s linear infinite;
+}
+
+details[open] > :not(summary) {
+  animation: enter 0.25s var(--ease-out) backwards;
+}
+
+/* Respuesta al toque */
+.btn,
+.pick,
+.icon-btn,
+.add-tile {
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.btn:active:not(:disabled),
+.pick:active:not(:disabled),
+.add-tile:active,
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}

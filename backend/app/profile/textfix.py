@@ -32,7 +32,7 @@ _COMMON_WORDS = frozenset(
 _KEEP_GLUED = frozenset(
     "javascript typescript powershell powerpoint github gitlab gitflow "
     "linkedin youtube macos ios iphone ipad devops powerbi utf8 base64 "
-    "log4j i18n yolov8 h264 mp3 nodejs".split()
+    "log4j i18n yolov8 h264 mp3 nodejs kobotoolbox".split()
 )
 
 _vocab: list[str] | None = None
@@ -84,6 +84,17 @@ def _norm_token(token: str) -> str:
 _LETTERS = r"[A-Za-záéíóúñÁÉÍÓÚÑ]+"
 
 
+def _is_glued(left: str, right: str, term: str, rest: str) -> bool:
+    """¿Son dos palabras pegadas o una sola que contiene el termino?
+
+    'utilizandoExcel' se ve en la mayuscula y 'Pythonpara' en la palabra
+    comun que sobra; 'Vuelos' (Vue) y 'excelente' (Excel) son una sola.
+    """
+    if left[-1].islower() and right[0].isupper():
+        return True
+    return len(term) >= 5 and _norm_token(rest) in _COMMON_WORDS
+
+
 def _split_token(token: str) -> str:
     """Separa UN token pegado o lo devuelve intacto."""
     vocab, vocab_set = _tech_vocab()
@@ -106,7 +117,9 @@ def _split_token(token: str) -> str:
         # 'é': ninguna palabra es una vocal sola; el merge inverso vive
         # en adapt.textclean para datos ya guardados asi).
         if before and len(before.group(1)) >= 2 and re.fullmatch(
-                _LETTERS, before.group(1)):
+                _LETTERS, before.group(1)) and _is_glued(
+                    before.group(1), core[len(before.group(1)):], term,
+                    before.group(1)):
             cut = len(before.group(1))
             return core[:cut] + " " + core[cut:] + tail
         # Pegado DESPUES del termino: 'Pythonpara'.
@@ -114,7 +127,9 @@ def _split_token(token: str) -> str:
         # Un plural no es una palabra pegada (automatizacion|es).
         if after and len(after.group(1)) >= 2 and re.fullmatch(
                 _LETTERS, after.group(1)) \
-                and after.group(1).lower() not in ("es", "as", "os"):
+                and after.group(1).lower() not in ("es", "as", "os") \
+                and _is_glued(core[:-len(after.group(1))], after.group(1),
+                              term, after.group(1)):
             cut = len(core) - len(after.group(1))
             return core[:cut] + " " + core[cut:] + tail
     # Caso mecanico: palabra comun + numero ('de10.000').

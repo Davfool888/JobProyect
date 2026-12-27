@@ -2,7 +2,11 @@
 
 URLs verificadas (sep-2026):
   listado: https://www.elempleo.com/co/ofertas-empleo/trabajo-{slug}
+  ciudad:  https://www.elempleo.com/co/ofertas-empleo/{ciudad}/trabajo-{slug}
   detalle: https://www.elempleo.com/co/ofertas-trabajo/{slug}-{id}
+
+El orden por fecha del sitio no viaja en la URL; el filtro por fecha si:
+?PublishDate=hace-1-semana (dic-2026).
 
 Cada tarjeta trae datos estructurados en el atributo
 `data-ga4-offerdata` (JSON: title, company, location, salary, tags):
@@ -29,6 +33,9 @@ from app.scraper.base import parse_posted_datetime
 from app.scraper.base import slugify_query
 
 logger = logging.getLogger(__name__)
+
+# Ofertas por pagina del listado.
+PAGE_SIZE = 20
 
 
 def parse_elempleo_cards(html: str, base_url: str) -> list[dict]:
@@ -186,14 +193,20 @@ class ElEmpleoScraper(BaseScraper):
     def __init__(self, delay: float = 1.0, max_retries: int = 3):
         super().__init__(ELEMPLEO_BASE_URL, USER_AGENT, delay, max_retries)
 
-    def _build_search_url(self, query: str, page: int = 1) -> str:
+    def _build_search_url(
+        self, query: str, page: int = 1, city: str = "", recent: bool = False
+    ) -> str:
         slug = slugify_query(query)
         if not slug:
             raise ValueError("La consulta de busqueda esta vacia.")
-        url = f"{self.base_url}/co/ofertas-empleo/trabajo-{slug}"
+        folder = f"{city}/" if city else ""
+        url = f"{self.base_url}/co/ofertas-empleo/{folder}trabajo-{slug}"
+        params = []
+        if recent:
+            params.append("PublishDate=hace-1-semana")
         if page > 1:
-            url = f"{url}?pagina={page}"
-        return url
+            params.append(f"pagina={page}")
+        return f"{url}?{'&'.join(params)}" if params else url
 
     def search(
         self,
@@ -207,23 +220,46 @@ class ElEmpleoScraper(BaseScraper):
         all_jobs: list[dict] = []
         seen: set[str] = set()
 
-        for page in range(1, max_pages + 1):
-            url = self._build_search_url(query, page)
-            logger.info("Consultando %s", url)
-            html = self._get(url)
-            jobs = parse_elempleo_cards(html, self.base_url)
-            if not jobs:
+        # Con ciudad: primero la ultima semana, luego el resto de la
+        # ciudad hasta llenar las paginas pedidas. El listado nacional
+        # solo se usa sin ciudad o si los anteriores no trajeron nada.
+        city = slugify_query((location or "").split(",")[0])
+        listings = [(city, True), (city, False)] if city else []
+        listings.append(("", False))
+        emitted = 0
+
+        for listing_city, recent in listings:
+            if all_jobs and not listing_city:
                 break
-            fresh = [j for j in jobs if j["url"] not in seen]
-            for job in fresh:
-                seen.add(job["url"])
-            all_jobs.extend(fresh)
-            if on_page is not None:
-                on_page(list(fresh), page)
-            if len(jobs) < 5:
+            for page in range(1, max_pages + 1):
+                url = self._build_search_url(
+                    query, page, listing_city, recent
+                )
+                logger.info("Consultando %s", url)
+                try:
+                    html = self._get(url)
+                except RuntimeError as error:
+                    if not listing_city:
+                        raise
+                    logger.warning("Listado no disponible: %s", error)
+                    time.sleep(self.delay)
+                    break
+                jobs = parse_elempleo_cards(html, self.base_url)
+                fresh = [j for j in jobs if j["url"] not in seen]
+                for job in fresh:
+                    seen.add(job["url"])
+                all_jobs.extend(fresh)
+                if fresh and on_page is not None:
+                    emitted += 1
+                    on_page(list(fresh), emitted)
+                if len(all_jobs) >= max_pages * PAGE_SIZE:
+                    break
+                if listing_city or page < max_pages:
+                    time.sleep(self.delay)
+                if len(jobs) < 5:
+                    break
+            if len(all_jobs) >= max_pages * PAGE_SIZE:
                 break
-            if page < max_pages:
-                time.sleep(self.delay)
 
         if include_details:
             for job in all_jobs:
@@ -239,7 +275,8 @@ class ElEmpleoScraper(BaseScraper):
                         error,
                     )
 
-        # ElEmpleo lista a nivel nacional: filtra por ciudad aqui.
+        # Con una ciudad que no conoce, ElEmpleo responde el listado
+        # nacional: el filtro final va siempre.
         return filter_by_location(all_jobs, location)
 
     def get_job_detail(self, url: str) -> dict:

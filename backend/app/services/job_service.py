@@ -7,6 +7,7 @@ update_job_fields/refresh_job/persist_job: jamas SQL directo.
 """
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
 import json
 
@@ -1955,15 +1956,14 @@ def backfill_fingerprints(db: Session) -> int:
                 })
                 touched += 1
         # Recalcula contadores de todos los grupos.
-        seen: set[str] = set()
-        for job in iter_all_jobs(db):
-            fingerprint = job.fingerprint
-            if fingerprint and fingerprint not in seen:
-                seen.add(fingerprint)
-                count = count_by_fingerprint(db, fingerprint)
-                update_fingerprint_group(
-                    db, fingerprint, {"times_seen": count}
-                )
+        rows = iter_all_jobs(db)
+        counts = Counter(job.fingerprint for job in rows if job.fingerprint)
+        stale = {job.fingerprint for job in rows if job.fingerprint
+                 and job.times_seen != counts[job.fingerprint]}
+        for fingerprint in stale:
+            update_fingerprint_group(
+                db, fingerprint, {"times_seen": counts[fingerprint]}
+            )
         return touched
     except Exception as error:  # noqa: BLE001
         _log.warning("Backfill incompleto (%s); el arranque continua.",

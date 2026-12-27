@@ -47,9 +47,11 @@ def get_application(job_id: str, request: Request,
 
 
 @router.post("/applications/{job_id}", status_code=201)
-def start_application(job_id: str, request: Request,
+def start_application(job_id: str, request: Request, sent: bool = False,
                       db: Session = Depends(get_db)):
-    """Deslizar a la derecha: registra, genera el PDF y las preguntas."""
+    """Deslizar a la derecha: registra, genera el PDF y las preguntas.
+
+    `?sent=true`: ya se postulo en el portal; solo queda registrada."""
     from app.services.job_service import get_job_by_id
 
     uid, email = _profile_identity(request)
@@ -59,7 +61,7 @@ def start_application(job_id: str, request: Request,
     from app.services import matching
 
     matching.apply([job], matching.person_for(db, uid, email))
-    return service.start(db, uid, email, job)
+    return service.start(db, uid, email, job, sent=sent)
 
 
 @router.patch("/applications/{job_id}")
@@ -91,6 +93,14 @@ def answer_questions(job_id: str, payload: dict[str, Any], request: Request,
     return _or_404(service.answer(
         db, uid, email, job_id, answers,
         remember=bool(payload.get("remember", True))))
+
+
+@router.post("/applications/{job_id}/answers/auto")
+def auto_answer(job_id: str, request: Request,
+                db: Session = Depends(get_db)):
+    """Responde las preguntas pendientes con lo que dice el perfil."""
+    uid, email = _profile_identity(request)
+    return _or_404(service.auto_answer(db, uid, email, job_id))
 
 
 @router.post("/applications/{job_id}/questions", status_code=201)
