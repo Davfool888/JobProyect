@@ -136,9 +136,12 @@ Perfiles en la sección **Búsqueda** del frontend (`/search`) o vía API.
 El backend ejecuta los activos según su frecuencia (APScheduler en
 proceso, `SCHEDULER_ENABLED=true`, tick cada `SCHEDULER_INTERVAL_SECONDS`).
 
-**Importante en Render (plan gratuito):** la instancia duerme sin tráfico
-y con el PC apagado el scheduler interno se detiene. Para búsqueda real
-24/7 configura un cron externo gratuito (cron-job.org) cada 10 min hacia:
+**En Render (plan gratuito)** el servidor duerme tras 15 minutos sin
+visitas. Mientras haya una búsqueda encendida se visita a sí mismo cada
+10 minutos para no dormirse (`KEEP_AWAKE=false` lo apaga). Eso gasta unas
+744 de las 750 horas gratuitas del mes: alcanza para un solo servicio.
+Como respaldo opcional, un cron externo gratuito (cron-job.org) puede
+llamar cada 10 min a:
 
 ```text
 POST https://tu-backend.onrender.com/scheduler/tick
@@ -149,3 +152,18 @@ Render; sin secreto configurado el endpoint es público). Cada tick ejecuta
 solo los perfiles vencidos, con lock anti-solapamiento, y guarda en
 Firestore. Al reabrir la plataforma, las nuevas aparecen en
 **Ofertas → Recientes** (badge "N nuevas" + orden "Recién encontradas").
+
+## Bots de Telegram
+
+Cada persona conecta dos bots suyos en **Ajustes → Avisos**. El token se
+guarda cifrado (hace falta `AI_KEYS_SECRET`); nunca va en el código.
+
+- **Bot de ofertas:** avisa lo que encuentran sus búsquedas. Lo ya
+  mostrado vuelve marcado mientras el portal lo siga publicando
+  (`TELEGRAM_REPEAT_HOURS`, `TELEGRAM_REPEATS_PER_RUN`). "Postularme" deja
+  la postulación en "Por enviar" y manda la hoja de vida, las respuestas y
+  el enlace; el envío final se hace en el portal.
+- **Bot de consulta:** postulaciones y estadísticas. Solo lee.
+
+En Render el webhook se registra solo; en otro servidor define
+`TELEGRAM_PUBLIC_URL`.

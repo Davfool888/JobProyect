@@ -732,7 +732,7 @@ class TelegramLink(Base):
 
 
 class TelegramSent(Base):
-    """Ofertas ya avisadas por Telegram (anti-duplicados por usuario)."""
+    """Ofertas ya avisadas por Telegram: cuando y cuantas veces."""
 
     __tablename__ = "telegram_sent"
 
@@ -740,6 +740,8 @@ class TelegramSent(Base):
     job_id = Column(String(64), primary_key=True, index=True)
 
     sent_at = Column(DateTime, default=datetime.utcnow)
+    last_sent_at = Column(DateTime, nullable=True)
+    times = Column(Integer, nullable=False, default=1)
     message_id = Column(Integer, nullable=True)
 
     created_at = Column(DateTime, default=datetime.utcnow)

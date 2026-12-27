@@ -12,6 +12,7 @@ Diseno anti-solapamiento:
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -28,6 +29,8 @@ _lock = threading.Lock()
 _running_profiles: set[str] = set()
 _scheduler = None
 _last_tick: dict = {"at": None, "profiles": 0, "new": 0, "error": None}
+# Hay alguna busqueda automatica encendida (lo actualiza cada tick).
+_any_active = False
 
 
 def _new_db():
@@ -199,13 +202,14 @@ def run_profile(profile_id, *, db=None, uid: str | None = None, email: str | Non
                         db, uid, email, new_ids, profile["auto_prepare"])
                 except Exception as error:  # noqa: BLE001
                     logger.warning("No se prepararon ofertas: %s", error)
-            # Telegram (fase 1, solo avisos): ofertas nuevas al dueño.
+            # Telegram: ofertas nuevas (y recordatorios) al dueño.
             # Jamas rompe la busqueda: todo fallo queda en el resumen.
             try:
                 from app.services import telegram as _tg
 
                 summary["telegram"] = _tg.notify_new_jobs(
-                    db, uid, list(new_ids), email=email)
+                    db, uid, list(new_ids), email=email,
+                    profile_id=str(profile_id), since=started_at)
             except Exception as error:  # noqa: BLE001
                 summary["telegram"] = {"sent": 0, "skipped": 0,
                                        "errors": [str(error)[:150]]}
@@ -224,6 +228,7 @@ def run_profile(profile_id, *, db=None, uid: str | None = None, email: str | Non
 
 def run_due_profiles(*, db=None) -> dict:
     """Ejecuta perfiles activos vencidos (next_run_at <= ahora)."""
+    global _any_active
     from app.services import search_profiles as profiles
 
     owns_db = db is None
@@ -234,7 +239,10 @@ def run_due_profiles(*, db=None) -> dict:
     now = datetime.utcnow()
     result = {"at": now.isoformat(), "ran": [], "skipped": 0, "error": None}
     try:
-        for profile in profiles.list_profiles(db):
+        found = profiles.list_profiles(db)
+        _any_active = any(
+            p.get("active") and not p.get("is_demo") for p in found)
+        for profile in found:
             if not profile.get("active"):
                 continue
             next_run = profile.get("next_run_at")
@@ -287,6 +295,30 @@ def _tick_job() -> None:
         queue.submit_tick(wait=False)
 
 
+def _public_health_url() -> str | None:
+    """Direccion publica que Render le informa al servidor."""
+    from app.config import KEEP_AWAKE
+
+    base = (os.getenv("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    return f"{base}/health" if base and KEEP_AWAKE else None
+
+
+def _keep_awake_job() -> None:
+    """El plan gratuito de Render duerme el servidor tras 15 minutos sin
+    visitas, y dormido no busca. Mientras haya una busqueda encendida se
+    visita a si mismo; sin busquedas se deja dormir."""
+    url = _public_health_url()
+    if not url or not _any_active:
+        return
+    try:
+        import requests
+
+        requests.get(url, timeout=30)
+    except Exception as error:  # noqa: BLE001
+        logger.warning("No se pudo mantener despierto: %s",
+                       type(error).__name__)
+
+
 def start_scheduler() -> bool:
     """Inicia el scheduler en proceso (idempotente). Devuelve False si
     esta deshabilitado por configuracion."""
@@ -310,6 +342,11 @@ def start_scheduler() -> bool:
         id="search_tick", max_instances=1, coalesce=True,
         misfire_grace_time=300,
     )
+    if _public_health_url():
+        _scheduler.add_job(
+            _keep_awake_job, "interval", minutes=10, id="keep_awake",
+            max_instances=1, coalesce=True, misfire_grace_time=300,
+        )
     _scheduler.start()
     logger.info("Scheduler iniciado (tick cada %ss).",
                 max(60, SCHEDULER_INTERVAL_SECONDS))

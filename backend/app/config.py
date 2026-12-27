@@ -142,11 +142,15 @@ TELEGRAM_WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "")
 # Si esta vacio se resuelve con getMe contra la API.
 TELEGRAM_BOT_USERNAME = os.getenv("TELEGRAM_BOT_USERNAME", "")
 # URL publica (ej: https://tu-api.onrender.com). Con esto, al guardar su
-# key cada usuario registra AUTOMÁTICAMENTE el webhook de su bot.
-# Vacio = cada usuario lo registra a mano (la app muestra cómo).
+# key cada usuario registra AUTOMÁTICAMENTE el webhook de su bot. En
+# Render no hace falta: se usa RENDER_EXTERNAL_URL. Vacio en otro lado = cada usuario lo registra a mano (la app muestra cómo).
 TELEGRAM_PUBLIC_URL = os.getenv("TELEGRAM_PUBLIC_URL", "")
 # Tope de avisos por ejecucion de perfil (anti-spam en lote).
 TELEGRAM_MAX_PER_RUN = int(os.getenv("TELEGRAM_MAX_PER_RUN", "10"))
+# Una oferta ya mostrada vuelve a aparecer (marcada) si el portal la sigue
+# publicando: como mucho cada tantas horas y unas pocas por ejecucion.
+TELEGRAM_REPEAT_HOURS = int(os.getenv("TELEGRAM_REPEAT_HOURS", "24"))
+TELEGRAM_REPEATS_PER_RUN = int(os.getenv("TELEGRAM_REPEATS_PER_RUN", "2"))
 # Vigencia del codigo de vinculacion (minutos).
 TELEGRAM_LINK_TTL_MINUTES = int(os.getenv("TELEGRAM_LINK_TTL_MINUTES", "15"))
 
@@ -156,6 +160,10 @@ TELEGRAM_LINK_TTL_MINUTES = int(os.getenv("TELEGRAM_LINK_TTL_MINUTES", "15"))
 SCHEDULER_ENABLED = os.getenv("SCHEDULER_ENABLED", "true").lower() == "true"
 SCHEDULER_INTERVAL_SECONDS = int(os.getenv("SCHEDULER_INTERVAL_SECONDS", "60"))
 SCHEDULER_CRON_SECRET = os.getenv("SCHEDULER_CRON_SECRET", "")
+# En Render, el servidor se visita a si mismo cada 10 minutos mientras
+# haya busquedas encendidas. Gasta las horas gratuitas del mes (750, que
+# alcanzan para UN servicio encendido todo el tiempo).
+KEEP_AWAKE = os.getenv("KEEP_AWAKE", "true").lower() == "true"
 
 CVS_DIR = BASE_DIR / "data" / "cvs"
 PROFILES_DIR = BASE_DIR / "data" / "profiles"

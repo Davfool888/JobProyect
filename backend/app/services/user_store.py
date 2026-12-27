@@ -15,7 +15,7 @@ from app.database.firestore_client import is_firestore
 # Dueño de los datos cuando no hay sesion (pruebas y tareas internas).
 LOCAL_UID = "__local__"
 
-KINDS = ("applications", "answers")
+KINDS = ("applications", "answers", "telegram")
 
 
 def _key(uid: str | None) -> str:

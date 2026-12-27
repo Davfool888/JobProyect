@@ -193,6 +193,22 @@ def ensure_columns():
                         text(f"ALTER TABLE telegram_links "
                              f"ADD COLUMN {column} {ddl}")
                     )
+        if "telegram_sent" in tables:
+            existing_sent = {
+                row[1]
+                for row in conn.execute(
+                    text("PRAGMA table_info(telegram_sent)")
+                ).fetchall()
+            }
+            for column, ddl in (
+                ("times", "INTEGER NOT NULL DEFAULT 1"),
+                ("last_sent_at", "DATETIME"),
+            ):
+                if column not in existing_sent:
+                    conn.execute(
+                        text(f"ALTER TABLE telegram_sent "
+                             f"ADD COLUMN {column} {ddl}")
+                    )
 
 
 def get_db():

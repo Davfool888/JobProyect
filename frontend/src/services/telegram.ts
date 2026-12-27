@@ -1,5 +1,8 @@
 import { api } from "./api";
 
+/** offers: avisa ofertas y permite postularse. info: solo consulta. */
+export type TelegramBot = "offers" | "info";
+
 export interface TelegramStatus {
   connected: boolean;
   username: string | null;
@@ -26,30 +29,51 @@ export interface TelegramLinkStart {
   expires_in_minutes: number;
 }
 
-export async function fetchTelegramStatus(): Promise<TelegramStatus> {
-  const { data } = await api.get<TelegramStatus>("/telegram/status");
+export async function fetchTelegramStatus(
+  bot: TelegramBot,
+): Promise<TelegramStatus> {
+  const { data } = await api.get<TelegramStatus>("/telegram/status", {
+    params: { bot },
+  });
   return data;
 }
 
-export async function startTelegramLink(): Promise<TelegramLinkStart> {
-  const { data } = await api.post<TelegramLinkStart>("/telegram/link/start");
+export async function startTelegramLink(
+  bot: TelegramBot,
+): Promise<TelegramLinkStart> {
+  const { data } = await api.post<TelegramLinkStart>(
+    "/telegram/link/start",
+    null,
+    { params: { bot } },
+  );
   return data;
 }
 
-export async function testTelegram(): Promise<{ message_id: number | null }> {
-  const { data } = await api.post("/telegram/test");
+export async function testTelegram(
+  bot: TelegramBot,
+): Promise<{ message_id: number | null }> {
+  const { data } = await api.post("/telegram/test", null, {
+    params: { bot },
+  });
   return data;
 }
 
-export async function saveTelegramBot(token: string): Promise<TelegramBotSave> {
-  const { data } = await api.post<TelegramBotSave>("/telegram/bot", { token });
+export async function saveTelegramBot(
+  bot: TelegramBot,
+  token: string,
+): Promise<TelegramBotSave> {
+  const { data } = await api.post<TelegramBotSave>(
+    "/telegram/bot",
+    { token },
+    { params: { bot } },
+  );
   return data;
 }
 
-export async function removeTelegramBot(): Promise<void> {
-  await api.delete("/telegram/bot");
+export async function removeTelegramBot(bot: TelegramBot): Promise<void> {
+  await api.delete("/telegram/bot", { params: { bot } });
 }
 
-export async function unlinkTelegram(): Promise<void> {
-  await api.delete("/telegram");
+export async function unlinkTelegram(bot: TelegramBot): Promise<void> {
+  await api.delete("/telegram", { params: { bot } });
 }

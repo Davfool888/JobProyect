@@ -15,7 +15,8 @@ import time
 logger = logging.getLogger(__name__)
 
 CATALOG_TTL = 6 * 3600
-STATES_TTL = 15 * 60
+# La busqueda automatica los consulta cada pocos minutos.
+STATES_TTL = 6 * 3600
 # Si la relectura falla se sigue con lo que hay y se reintenta despues.
 RETRY_AFTER = 5 * 60
 
@@ -73,6 +74,11 @@ def _mirror(db, key: tuple, ttl: float) -> Mirror:
 
 def jobs(db) -> Mirror:
     return _mirror(db, ("jobs",), CATALOG_TTL)
+
+
+def telegram_sent(db, uid: str) -> Mirror:
+    """Ofertas ya mostradas a una persona por Telegram."""
+    return _mirror(db, ("telegram_sent", str(uid)), CATALOG_TTL)
 
 
 def states(db, uid: str) -> Mirror:

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useData } from "../../hooks/useData";
 import { errorText } from "../../services/api";
 import {
@@ -8,303 +8,249 @@ import {
   startTelegramLink,
   testTelegram,
   unlinkTelegram,
+  type TelegramBot,
   type TelegramLinkStart,
 } from "../../services/telegram";
 
-/** Telegram por usuario: bot propio (pegar key), conectar, probar. */
+const BOTS: { id: TelegramBot; title: string; text: string }[] = [
+  {
+    id: "offers",
+    title: "Bot de ofertas",
+    text: "Te avisa lo que encuentran tus búsquedas automáticas. Al tocar Postularme te manda la hoja de vida adaptada, las respuestas y el enlace; el envío final lo haces en el portal.",
+  },
+  {
+    id: "info",
+    title: "Bot de consulta",
+    text: "Responde con tus postulaciones, su estado y tus estadísticas. No cambia nada.",
+  },
+];
+
+/** Los dos bots de cada persona: crear, conectar, probar y quitar. */
 export function TelegramCard() {
-  const { data: status, error: loadError, reload } = useData("telegram", fetchTelegramStatus);
+  return (
+    <div className="card">
+      <h2 className="card-title">Tus bots de Telegram</h2>
+      <p className="card-sub">
+        Funcionan aunque cierres esta página. Crea cada uno en{" "}
+        <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">
+          @BotFather
+        </a>{" "}
+        con el comando <code>/newbot</code> y pega aquí el token que te da. Se
+        guarda cifrado: no lo compartas ni lo subas a GitHub.
+      </p>
+      {BOTS.map((bot) => (
+        <BotBox key={bot.id} {...bot} />
+      ))}
+    </div>
+  );
+}
+
+function BotBox({ id, title, text }: (typeof BOTS)[number]) {
+  const {
+    data: status,
+    error: loadError,
+    reload,
+  } = useData(`telegram-${id}`, () => fetchTelegramStatus(id));
   const [link, setLink] = useState<TelegramLinkStart | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [token, setToken] = useState("");
-  const [showToken, setShowToken] = useState(false);
   const [manual, setManual] = useState<{ url: string; secret: string } | null>(
-    null
+    null,
   );
+  const waiting = Boolean(link && status && !status.connected);
 
-  const connect = async () => {
-    setBusy("link");
+  // Mientras la persona toca "Iniciar" en Telegram, se revisa solo.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(reload, 4000);
+    return () => clearInterval(timer);
+  }, [waiting, reload]);
+
+  const run = async (action: () => Promise<string | null>) => {
+    setBusy(true);
     setError(null);
     setOk(null);
     try {
-      setLink(await startTelegramLink());
+      setOk(await action());
     } catch (e) {
       setError(errorText(e));
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const verify = () => {
-    setError(null);
-    reload();
-  };
-
-  const test = async () => {
-    setBusy("test");
-    setError(null);
-    setOk(null);
-    try {
-      await testTelegram();
-      setOk("Revisa tu Telegram: debió llegarte un mensaje de prueba.");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const saveBot = async () => {
-    if (!token.trim()) {
-      setError("Pega primero el token de tu bot (BotFather).");
-      return;
-    }
-    setBusy("bot");
-    setError(null);
-    setOk(null);
-    setManual(null);
-    try {
-      const saved = await saveTelegramBot(token.trim());
+  const save = () =>
+    run(async () => {
+      setManual(null);
+      const saved = await saveTelegramBot(id, token.trim());
       setToken("");
       reload();
       if (saved.webhook_ok) {
-        setOk(`Bot @${saved.bot_username} listo.`);
-      } else {
-        setOk(`Bot @${saved.bot_username} guardado. Para que responda falta un paso, cuando la app esté publicada:`);
-        if (saved.manual_url && saved.manual_secret) {
-          setManual({ url: saved.manual_url, secret: saved.manual_secret });
-        }
+        setLink(await startTelegramLink(id));
+        return null;
       }
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
+      if (saved.manual_url && saved.manual_secret) {
+        setManual({ url: saved.manual_url, secret: saved.manual_secret });
+        return `@${saved.bot_username} quedó guardado. Solo responde cuando la app está publicada.`;
+      }
+      throw new Error(
+        `@${saved.bot_username} quedó guardado, pero Telegram no aceptó la conexión: ${saved.webhook_error ?? "inténtalo de nuevo"}`,
+      );
+    });
+
+  const connect = () =>
+    run(async () => {
+      setLink(await startTelegramLink(id));
+      return null;
+    });
+
+  const test = () =>
+    run(async () => {
+      await testTelegram(id);
+      return "Revisa tu Telegram: debió llegarte un mensaje de prueba.";
+    });
+
+  const forget = (question: string, action: () => Promise<void>) => {
+    if (!confirm(question)) return;
+    void run(async () => {
+      await action();
+      setLink(null);
+      setManual(null);
+      reload();
+      return null;
+    });
   };
 
-  const removeBot = async () => {
-    if (!confirm("¿Quitar tu bot? Se borrará su token y se desconectará el chat.")) return;
-    setBusy("unbot");
-    setError(null);
-    setOk(null);
-    setManual(null);
-    try {
-      await removeTelegramBot();
-      setLink(null);
-      reload();
-      setOk("Bot eliminado.");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
+  const button = (label: string, onClick: () => void, main = false) => (
+    <button
+      type="button"
+      className={`btn btn-sm ${main ? "btn-primary" : "btn-ghost"}`}
+      disabled={busy}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
+  const removeBot = button("Quitar bot", () =>
+    forget("¿Quitar este bot? Se borra su token y deja de responder.", () =>
+      removeTelegramBot(id),
+    ),
+  );
 
-  const disconnect = async () => {
-    if (!confirm("¿Desconectar Telegram? Dejarás de recibir ofertas ahí.")) return;
-    setBusy("unlink");
-    setError(null);
-    setOk(null);
-    try {
-      await unlinkTelegram();
-      setLink(null);
-      reload();
-      setOk("Telegram desconectado.");
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
+  let body: ReactNode;
+  if (!status) {
+    body = !loadError && <p className="card-sub">Cargando estado…</p>;
+  } else if (!status.has_bot) {
+    body = (
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="Pega aquí el token de BotFather"
+          className="input"
+          aria-label={`Token del ${title.toLowerCase()}`}
+          autoComplete="off"
+          style={{ flex: "1 1 220px", minWidth: 0 }}
+        />
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm"
+          disabled={busy || !token.trim()}
+        >
+          {busy ? "Comprobando…" : "Guardar bot"}
+        </button>
+      </form>
+    );
+  } else if (!status.connected) {
+    body = (
+      <>
+        <p>
+          <strong>@{status.bot_username}</strong> está guardado.{" "}
+          {link
+            ? `Ábrelo y toca Iniciar. El enlace vence en ${link.expires_in_minutes} minutos y esta página se actualiza sola.`
+            : "Falta conectarlo con tu chat."}
+        </p>
+        <div className="row">
+          {link ? (
+            <a
+              className="btn btn-primary btn-sm"
+              href={link.deep_link}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Abrir bot en Telegram
+            </a>
+          ) : (
+            button("Conectar Telegram", () => void connect(), true)
+          )}
+          {removeBot}
+        </div>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        <p>
+          <strong>@{status.bot_username}</strong>{" "}
+          {status.valid ? (
+            <span style={{ color: "var(--success)" }}>conectado</span>
+          ) : (
+            <span style={{ color: "var(--danger)" }}>
+              no puede escribirte. Si lo bloqueaste, desbloquéalo y vuelve a
+              conectarlo.
+            </span>
+          )}
+        </p>
+        <div className="row">
+          {button("Probar", () => void test())}
+          {button("Desconectar chat", () =>
+            forget("¿Desconectar este chat? El bot dejará de escribirte.", () =>
+              unlinkTelegram(id),
+            ),
+          )}
+          {removeBot}
+        </div>
+      </>
+    );
+  }
 
   return (
-    <div className="card">
-      <h2 className="card-title">Avisos por Telegram</h2>
-      <p className="card-sub">
-        Recibe aquí las nuevas ofertas de tus búsquedas, con botón para
-        abrir la vacante original.
-      </p>
+    <section
+      style={{
+        borderTop: "1px solid var(--border)",
+        paddingTop: 16,
+        marginTop: 16,
+      }}
+    >
+      <h3>{title}</h3>
+      <p className="card-sub">{text}</p>
       {(error ?? loadError) && (
-        <p style={{ color: "var(--danger)", fontSize: 13 }}>{error ?? loadError}</p>
+        <p role="alert" style={{ color: "var(--danger)" }}>
+          {error ?? loadError}
+        </p>
       )}
       {ok && (
-        <p style={{ color: "var(--success)", fontSize: 13 }}>{ok}</p>
-      )}
-      {/* Bot propio: cada persona pega su key de BotFather */}
-      <div style={{ marginBottom: 12, fontSize: 13 }}>
-        <p style={{ margin: "0 0 6px" }}>
-          <strong>Tu bot</strong>{" "}
-          <span className="card-sub">
-            (créalo en Telegram con @BotFather y pega aquí el token que te da;
-            se guarda cifrado)
-          </span>
+        <p role="status" style={{ color: "var(--success)" }}>
+          {ok}
         </p>
-        {status?.has_bot ? (
-          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-            <span>
-              Bot configurado:{" "}
-              <strong>
-                @{status.bot_username ?? "?"}
-              </strong>
-            </span>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy === "unbot"}
-              onClick={() => void removeBot()}
-            >
-              {busy === "unbot" ? "Quitando…" : "Quitar bot"}
-            </button>
-          </div>
-        ) : (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <input
-              type={showToken ? "text" : "password"}
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="123456789:AAH… (token de BotFather)"
-              className="input"
-              aria-label="Token del bot"
-              autoComplete="off"
-              spellCheck={false}
-              style={{ flex: "1 1 220px", minWidth: 0 }}
-            />
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => setShowToken((v) => !v)}
-            >
-              {showToken ? "Ocultar" : "Ver"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              disabled={busy === "bot"}
-              onClick={() => void saveBot()}
-            >
-              {busy === "bot" ? "Guardando…" : "Guardar bot"}
-            </button>
-          </div>
-        )}
-        {manual && (
-          <div style={{ marginTop: 8 }}>
-            <p className="card-sub" style={{ margin: "0 0 4px" }}>
-              El servidor no tiene URL pública: registra el webhook a mano
-              abriendo esta dirección (reemplaza{" "}
-              <code>&lt;TU_TOKEN&gt;</code> por tu token) con el secret de
-              abajo como <code>secret_token</code>:
-            </p>
-            <code style={{ display: "block", wordBreak: "break-all", marginBottom: 4 }}>
-              {manual.url}
-            </code>
-            <code style={{ display: "block", wordBreak: "break-all" }}>
-              secret: {manual.secret}
-            </code>
-          </div>
-        )}
-      </div>
-      {!status ? (
-        <p className="card-sub">Cargando estado…</p>
-      ) : !status.connected ? (
-        <div>
-          <p style={{ fontSize: 13, margin: "0 0 8px" }}>
-            Estado: <strong>No conectado</strong>
-          </p>
-          {!link ? (
-            status.has_bot ? (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                disabled={busy === "link"}
-                onClick={() => void connect()}
-              >
-                {busy === "link" ? "Generando…" : "Conectar Telegram"}
-              </button>
-            ) : (
-              <p className="card-sub" style={{ margin: 0 }}>
-                Guarda primero tu bot arriba para poder conectar tu chat.
-              </p>
-            )
-          ) : (
-            <div style={{ fontSize: 13 }}>
-              <p style={{ margin: "0 0 8px" }}>
-                1. Abre el bot con este enlace (o busca{" "}
-                <strong>@{link.bot_username}</strong> y pulsa{" "}
-                <strong>Iniciar</strong>):
-              </p>
-              <p style={{ margin: "0 0 8px" }}>
-                <a
-                  className="btn btn-primary btn-sm"
-                  href={link.deep_link}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  Abrir bot en Telegram
-                </a>{" "}
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  onClick={() => {
-                    void navigator.clipboard?.writeText(link.deep_link);
-                    setOk("Enlace copiado.");
-                  }}
-                >
-                  Copiar enlace
-                </button>
-              </p>
-              <p className="card-sub" style={{ margin: "0 0 8px" }}>
-                2. El código vence en {link.expires_in_minutes} minutos y
-                es de un solo uso (queda atado a tu cuenta).
-              </p>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                disabled={busy === "verify"}
-                onClick={() => void verify()}
-              >
-                {busy === "verify" ? "Verificando…" : "Ya lo hice, verificar"}
-              </button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div style={{ fontSize: 13 }}>
-          <p style={{ margin: "0 0 8px" }}>
-            Estado: <strong>Telegram conectado ✓</strong>
-            {status.username ? (
-              <>
-                {" "}(@{status.username})
-              </>
-            ) : null}
-            {!status.valid && (
-              <span style={{ color: "var(--danger)" }}>
-                {" "}
-                — sin respuesta del chat (¿bloqueaste al bot?)
-              </span>
-            )}
-          </p>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy === "test"}
-              onClick={() => void test()}
-            >
-              {busy === "test" ? "Enviando…" : "Probar conexión"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              disabled={busy === "unlink"}
-              onClick={() => void disconnect()}
-            >
-              Desconectar Telegram
-            </button>
-          </div>
-        </div>
       )}
-    </div>
+      {body}
+      {manual && (
+        <p className="card-sub" style={{ overflowWrap: "anywhere" }}>
+          Este servidor no tiene dirección pública. Para probarlo así, registra
+          el webhook a mano: <code>{manual.url}</code> con el secreto{" "}
+          <code>{manual.secret}</code>
+        </p>
+      )}
+    </section>
   );
 }
