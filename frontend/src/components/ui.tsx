@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Plus, X } from "lucide-react";
 
 export function Page({
@@ -6,19 +13,20 @@ export function Page({
   subtitle,
   actions,
   children,
-  narrow,
+  deck,
 }: {
   title: string;
   subtitle?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
-  narrow?: boolean;
+  /** Ancho de la baraja de ofertas. */
+  deck?: boolean;
 }) {
   useEffect(() => {
     document.title = `${title} · Job Agent`;
   }, [title]);
   return (
-    <div className={`content${narrow ? " content-narrow" : ""}`}>
+    <div className={`content${deck ? " content-deck" : ""}`}>
       <header className="page-head">
         <div>
           <h1>{title}</h1>
@@ -121,6 +129,62 @@ export function Sheet({
   );
 }
 
+/** Pregunta corta antes de algo que cuesta deshacer. */
+export function Confirm({
+  title,
+  text,
+  action,
+  danger,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  text?: string;
+  action: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="confirm"
+      aria-labelledby={titleId}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => e.target === ref.current && onClose()}
+    >
+      <div className="confirm-body">
+        <h2 id={titleId}>{title}</h2>
+        {text && <p>{text}</p>}
+        <div className="confirm-actions">
+          <button className="btn btn-ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button
+            className={danger ? "btn btn-danger" : "btn btn-primary"}
+            onClick={() => {
+              onClose();
+              onConfirm();
+            }}
+          >
+            {action}
+          </button>
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
 export function Tabs<T extends string>({
   value,
   onChange,
@@ -132,14 +196,38 @@ export function Tabs<T extends string>({
   options: Array<{ id: T; label: string; count?: number }>;
   label: string;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // En pantallas angostas la pestaña elegida siempre queda a la vista.
+  useEffect(() => {
+    const box = ref.current;
+    const tab = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (box && tab)
+      box.scrollLeft = tab.offsetLeft - (box.clientWidth - tab.offsetWidth) / 2;
+  }, [value]);
+  const byKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const at = options.findIndex((o) => o.id === value);
+    const next = (at + step + options.length) % options.length;
+    onChange(options[next].id);
+    ref.current?.querySelectorAll<HTMLElement>("[role=tab]")[next]?.focus();
+  };
   return (
-    <div className="tabs" role="tablist" aria-label={label}>
+    <div
+      className="tabs"
+      role="tablist"
+      aria-label={label}
+      ref={ref}
+      onKeyDown={byKey}
+    >
       {options.map((o) => (
         <button
           key={o.id}
           type="button"
           role="tab"
           aria-selected={o.id === value}
+          tabIndex={o.id === value ? 0 : -1}
           className={o.id === value ? "tab active" : "tab"}
           onClick={() => onChange(o.id)}
         >

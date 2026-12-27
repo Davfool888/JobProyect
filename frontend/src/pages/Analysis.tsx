@@ -131,7 +131,9 @@ export function Analysis() {
               value={
                 data.avg_days_to_answer === null
                   ? "Sin datos"
-                  : plural(data.avg_days_to_answer, "día", "días")
+                  : data.avg_days_to_answer < 1
+                    ? "< 1 día"
+                    : plural(data.avg_days_to_answer, "día", "días")
               }
               label="tardan en responder"
             />
@@ -163,13 +165,16 @@ export function Analysis() {
               <h2 className="card-title">Enviadas por semana</h2>
               <ol className="columns">
                 {data.per_week.map((w) => {
-                  const day = shortDate(`${w.week}T12:00:00`);
+                  const day = shortDate(`${w.week}T12:00:00`).replace(
+                    " de ",
+                    " ",
+                  );
                   const text = `Semana del ${day}: ${plural(w.count, "enviada", "enviadas")}`;
                   return (
                     <li key={w.week} title={text}>
                       <span className="column-n">{w.count || ""}</span>
                       <span
-                        className="column"
+                        className={w.count ? "column" : "column column-empty"}
                         style={{ height: `${(100 * w.count) / peak}px` }}
                       />
                       <small>{day}</small>

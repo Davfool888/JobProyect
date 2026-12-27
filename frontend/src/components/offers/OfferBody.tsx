@@ -1,37 +1,52 @@
-import {
-  Banknote,
-  Building2,
-  CalendarDays,
-  Check,
-  Globe,
-  House,
-  MapPin,
-} from "lucide-react";
+import { Banknote, Building2, Check, House, MapPin } from "lucide-react";
 import { sourceName, type Offer } from "../../services/offers";
 import { timeAgo } from "../../utils/format";
 
-export function OfferFacts({ offer }: { offer: Offer }) {
-  const facts = [
-    [MapPin, offer.location],
-    [Banknote, offer.salary],
-    [House, offer.modality],
-    [
-      CalendarDays,
-      offer.published_at && `Publicada ${timeAgo(offer.published_at)}`,
-    ],
-    [Globe, sourceName(offer.source)],
+/** Los tres datos que deciden, en grande. Lo que falta también se dice. */
+export function OfferKeys({ offer }: { offer: Offer }) {
+  const keys = [
+    [Banknote, "Salario", offer.salary || "No lo dice"],
+    [MapPin, "Lugar", offer.location || "No lo dice"],
+    [House, "Modalidad", offer.modality || "No la dice"],
   ] as const;
   return (
-    <ul className="facts">
-      {facts.map(
-        ([Icon, text], i) =>
-          text && (
-            <li key={i}>
-              <Icon /> {text}
-            </li>
-          ),
-      )}
-    </ul>
+    <>
+      <dl className="keys">
+        {keys.map(([Icon, label, text]) => (
+          <div key={label}>
+            <dt>
+              <Icon /> {label}
+            </dt>
+            <dd>{text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="offer-when">
+        {offer.published_at && `Publicada ${timeAgo(offer.published_at)} en `}
+        {sourceName(offer.source)}
+      </p>
+    </>
+  );
+}
+
+/** Lo mismo en una línea, para listas. */
+export function OfferLine({ offer }: { offer: Offer }) {
+  return (
+    <>
+      <p className="offer-line">
+        {offer.salary && <strong>{offer.salary}</strong>}
+        {offer.location && <span>{offer.location}</span>}
+        {offer.modality && <span>{offer.modality}</span>}
+      </p>
+      <p className="offer-when">
+        {[
+          offer.published_at && `Publicada ${timeAgo(offer.published_at)}`,
+          sourceName(offer.source),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+    </>
   );
 }
 

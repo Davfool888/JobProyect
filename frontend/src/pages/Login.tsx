@@ -72,13 +72,13 @@ export function Login() {
                 nombre y tu correo.
               </p>
               <button
-                className="link-btn"
+                className="btn btn-ghost demo-btn"
                 disabled={busy !== null}
                 onClick={() => void enter("guest")}
               >
                 {busy === "guest"
                   ? "Abriendo la demostración…"
-                  : "Ver una demostración con datos de ejemplo"}
+                  : "Probar con datos de ejemplo"}
               </button>
             </>
           ) : (

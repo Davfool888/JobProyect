@@ -19,8 +19,13 @@
   margin-bottom: var(--space-5);
 }
 
-.content-narrow {
-  max-width: 640px;
+.content-deck {
+  max-width: 924px;
+  padding-block: 26px 24px;
+}
+
+.content-deck .page-head {
+  margin-bottom: 14px;
 }
 
 .content-banner {
@@ -64,8 +69,8 @@
 
 .page-head h1 {
   margin: 0;
-  font-size: 30px;
-  letter-spacing: -0.02em;
+  font-size: 33px;
+  letter-spacing: -0.01em;
 }
 
 .page-head p {
@@ -102,7 +107,7 @@
   font-family: var(--font-display);
   font-size: 19px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .brand svg {
@@ -254,7 +259,17 @@
   }
 
   .page-head h1 {
-    font-size: 25px;
+    font-size: 27px;
+  }
+
+  .content-deck {
+    padding: 16px 16px 84px;
+  }
+
+  .content-deck .page-head {
+    flex-wrap: nowrap;
+    align-items: center;
+    margin-bottom: 12px;
   }
 
   .bottom-nav {
@@ -319,7 +334,7 @@
   margin: 0 0 14px;
   font-size: clamp(30px, 4vw, 42px);
   line-height: 1.12;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 
 .login-main > p {
@@ -351,8 +366,9 @@
   font-size: var(--font-size-sm);
 }
 
-.login-main .link-btn {
-  padding-left: 0;
+.demo-btn {
+  width: 100%;
+  min-height: 48px;
 }
 
 .login-art {
@@ -363,11 +379,7 @@
   gap: 56px;
   padding: 40px;
   color: #fff;
-  background: #1a55b8;
-}
-
-[data-theme="dark"] .login-art {
-  background: #12306b;
+  background: var(--hero);
 }
 
 .login-art ul {
@@ -464,9 +476,38 @@
 @media (max-width: 860px) {
   .login {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 236px 1fr;
   }
 
+  /* En celular el dibujo queda arriba y se asoma */
   .login-art {
+    order: -1;
+    justify-content: flex-start;
+    padding: 34px 24px 0;
+    overflow: hidden;
+  }
+
+  .login-art ul {
     display: none;
+  }
+
+  .art-stack {
+    flex-shrink: 0;
+    width: 260px;
+  }
+
+  .login-form {
+    padding: 24px 24px 32px;
+  }
+
+  .login-main {
+    margin: 0;
+    max-width: none;
+    padding: 26px 0 0;
+  }
+
+  .login-main > p {
+    margin-bottom: 22px;
+    font-size: 16px;
   }
 }

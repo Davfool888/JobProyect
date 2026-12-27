@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   Bookmark,
   ChartColumn,
@@ -64,6 +64,8 @@ export function Sidebar() {
     .join("")
     .toUpperCase();
   const close = () => setOpen(false);
+  const { pathname } = useLocation();
+  const elsewhere = !BOTTOM.some(({ to }) => pathname.startsWith(to));
 
   return (
     <>
@@ -122,7 +124,11 @@ export function Sidebar() {
             {label}
           </NavLink>
         ))}
-        <button onClick={() => setOpen(true)} aria-expanded={open}>
+        <button
+          className={elsewhere ? "active" : undefined}
+          onClick={() => setOpen(true)}
+          aria-expanded={open}
+        >
           <Menu />
           Más
         </button>

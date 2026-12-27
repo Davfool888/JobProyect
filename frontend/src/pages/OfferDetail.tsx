@@ -15,7 +15,7 @@ import { ErrorState, LoadingState } from "../components/jobs/States";
 import {
   MatchDetail,
   OfferCompany,
-  OfferFacts,
+  OfferKeys,
   OfferSkills,
 } from "../components/offers/OfferBody";
 import { Match, Page } from "../components/ui";
@@ -87,10 +87,19 @@ export function OfferDetail() {
       <title>{`${offer.title} · Job Agent`}</title>
       {back}
       <div className="detail">
-        <article className="card detail-main">
-          <h1>{offer.title}</h1>
-          <OfferCompany offer={offer} />
-          <OfferFacts offer={offer} />
+        <header className="card detail-head">
+          <div className="swipe-top">
+            <div>
+              <h1>{offer.title}</h1>
+              <OfferCompany offer={offer} />
+            </div>
+            <Match
+              score={offer.match_score}
+              size={72}
+              estimated={offer.match_confidence === "baja"}
+            />
+          </div>
+          <OfferKeys offer={offer} />
           {offer.blocked && (
             <p className="notice-pending">
               <span>
@@ -99,6 +108,8 @@ export function OfferDetail() {
               </span>
             </p>
           )}
+        </header>
+        <article className="card detail-main">
           <h2>Descripción</h2>
           {offer.has_description ? (
             <div className="description">{offer.description}</div>
@@ -122,20 +133,14 @@ export function OfferDetail() {
           )}
         </article>
         <aside className="card detail-side">
-          {offer.match_score !== null ? (
-            <Match
-              score={offer.match_score}
-              size={92}
-              estimated={offer.match_confidence === "baja"}
-            />
-          ) : (
+          {offer.match_score === null && (
             <p className="muted">
               Completa <Link to="/perfil">tu perfil</Link> para ver tu
               coincidencia.
             </p>
           )}
           <button
-            className="btn btn-primary"
+            className="btn btn-primary detail-apply"
             disabled={busy}
             onClick={() => void act.apply(offer)}
           >

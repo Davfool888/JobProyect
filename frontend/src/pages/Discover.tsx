@@ -27,11 +27,11 @@ import {
 import {
   MatchDetail,
   OfferCompany,
-  OfferFacts,
+  OfferKeys,
   OfferSkills,
 } from "../components/offers/OfferBody";
 import { OfferFilterBar } from "../components/offers/OfferFilterBar";
-import { Match, Page } from "../components/ui";
+import { Confirm, Match, Page } from "../components/ui";
 import { useData } from "../hooks/useData";
 import { useOfferFilters } from "../hooks/useOfferFilters";
 import { useToast } from "../hooks/useToast";
@@ -64,26 +64,32 @@ function Card({ offer }: { offer: Offer }) {
         </div>
         <Match
           score={offer.match_score}
-          size={68}
+          size={72}
           estimated={offer.match_confidence === "baja"}
         />
       </div>
-      <OfferFacts offer={offer} />
-      <OfferSkills offer={offer} />
-      {offer.has_description ? (
-        <p className="swipe-text">
-          {offer.description}
-          {offer.description.length >= 700 && "…"}
-        </p>
-      ) : (
-        <p className="swipe-text muted">
-          El portal aún no nos dio la descripción de esta oferta.
-        </p>
-      )}
-      <MatchDetail offer={offer} />
-      <Link className="swipe-more" to={`/ofertas/${offer.id}`}>
-        Ver la oferta completa
-      </Link>
+      <OfferKeys offer={offer} />
+      <div className="swipe-cols">
+        <div className="swipe-side">
+          <OfferSkills offer={offer} />
+          <MatchDetail offer={offer} />
+        </div>
+        <div>
+          {offer.has_description ? (
+            <p className="swipe-text">
+              {offer.description}
+              {offer.description.length >= 700 && "…"}
+            </p>
+          ) : (
+            <p className="swipe-text muted">
+              El portal aún no nos dio la descripción de esta oferta.
+            </p>
+          )}
+          <Link className="swipe-more" to={`/ofertas/${offer.id}`}>
+            Ver la oferta completa
+          </Link>
+        </div>
+      </div>
     </>
   );
 }
@@ -103,6 +109,7 @@ export default function Discover() {
   const [drag, setDrag] = useState({ x: 0, y: 0, on: false });
   const start = useRef<{ x: number; y: number; id: number } | null>(null);
   const [leaving, setLeaving] = useState<Move | null>(null);
+  const [blocking, setBlocking] = useState<Offer | null>(null);
   const [now, setNow] = useState<{ offer: Offer; move: Move } | null>(null);
 
   const deck = useMemo(
@@ -246,15 +253,7 @@ export default function Discover() {
     if (!leaving) setDrag({ x: 0, y: 0, on: false });
   };
 
-  const block = async () => {
-    if (!top?.company) return;
-    const { company, id } = top;
-    if (
-      !window.confirm(
-        `No verás más ofertas de ${company}. Puedes quitar el bloqueo en Búsqueda automática. ¿Bloquear?`,
-      )
-    )
-      return;
+  const block = async ({ company, id }: Offer) => {
     try {
       await blockTerm("company", company);
       setGone((g) => ({ ...g, [id]: "discard" }));
@@ -277,13 +276,13 @@ export default function Discover() {
 
   return (
     <Page
+      deck
       title="Descubrir"
       subtitle={
         page.data
           ? plural(left, "oferta por revisar", "ofertas por revisar")
           : ""
       }
-      narrow
       actions={
         <button
           className="btn btn-ghost btn-sm"
@@ -379,58 +378,69 @@ export default function Discover() {
               <Card offer={top} />
             </article>
           </div>
-          <div className="deck-actions">
+          <div className="deck-actions" role="group" aria-label="Decidir">
             <button
-              className="round round-sm"
+              className="deck-btn deck-sm"
               disabled={!last}
               onClick={() => void undo()}
               title="Deshacer (Z)"
               aria-label="Deshacer la última decisión"
             >
               <RotateCcw />
+              <span>Deshacer</span>
             </button>
             <button
-              className="round round-no"
+              className="deck-btn deck-no"
               onClick={() => decide("discard")}
               title="No me interesa (←)"
               aria-label="No me interesa"
             >
               <X />
+              <span>Descartar</span>
             </button>
             <button
-              className="round round-sm round-save"
+              className="deck-btn deck-sm deck-save"
               onClick={() => decide("save")}
               title="Guardar para después (↑)"
               aria-label="Guardar para después"
             >
               <Bookmark />
+              <span>Guardar</span>
             </button>
             <button
-              className="round round-yes"
+              className="deck-btn deck-yes"
               onClick={() => decide("apply")}
               title="Postularme (→)"
               aria-label="Postularme"
             >
               <Send />
+              <span>Postularme</span>
             </button>
             <button
-              className="round round-sm"
+              className="deck-btn deck-sm"
               disabled={!canBlock(top.company)}
-              onClick={() => void block()}
+              onClick={() => setBlocking(top)}
               title="Bloquear esta empresa"
               aria-label="Bloquear esta empresa"
             >
               <Ban />
+              <span>Ocultar</span>
             </button>
           </div>
           <button className="link-btn deck-sent" onClick={() => decide("sent")}>
             <CheckCheck size={15} /> Ya me postulé en el portal
           </button>
-          <p className="deck-hint">
-            Desliza a la derecha para postularte y a la izquierda para
-            descartar.
-          </p>
         </>
+      )}
+      {blocking && (
+        <Confirm
+          danger
+          title={`¿Ocultar todo lo de ${blocking.company}?`}
+          text="No verás más ofertas de esta empresa. Puedes quitar el bloqueo en Búsqueda automática."
+          action="Ocultar"
+          onConfirm={() => void block(blocking)}
+          onClose={() => setBlocking(null)}
+        />
       )}
       {panel && (
         <ApplicationPanel

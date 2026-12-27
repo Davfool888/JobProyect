@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Match } from "../ui";
 import type { Offer } from "../../services/offers";
-import { OfferCompany, OfferFacts } from "./OfferBody";
+import { OfferCompany, OfferLine } from "./OfferBody";
 
 const STATUS: Partial<Record<Offer["status"], string>> = {
   kept: "Guardada",
@@ -38,7 +38,7 @@ export function OfferRow({
           )}
         </h3>
         <OfferCompany offer={offer} />
-        <OfferFacts offer={offer} />
+        <OfferLine offer={offer} />
       </div>
       {actions && <div className="offer-row-actions">{actions}</div>}
     </article>

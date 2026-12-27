@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp } from "lucide-react";
 import { ErrorState, LoadingState } from "../components/jobs/States";
 import { AiKeysCard } from "../components/settings/AiKeysCard";
 import { TelegramCard } from "../components/settings/TelegramCard";
-import { Page, Switch, Tabs } from "../components/ui";
+import { Confirm, Page, Switch, Tabs } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { useData } from "../hooks/useData";
 import { useTheme, type Theme } from "../hooks/useTheme";
@@ -119,6 +119,7 @@ const SECTIONS: Record<string, string> = {
 function CvSettings() {
   const toast = useToast();
   const config = useData("pdf-config", fetchPDFConfig);
+  const [resetting, setResetting] = useState(false);
   if (config.error)
     return <ErrorState message={config.error} onRetry={config.reload} />;
   if (!config.data) return <LoadingState />;
@@ -176,14 +177,20 @@ function CvSettings() {
         </div>
         <button
           className="btn btn-ghost btn-sm"
-          onClick={() => {
-            if (window.confirm("¿Volver al diseño recomendado?"))
-              void save(resetPDFConfig());
-          }}
+          onClick={() => setResetting(true)}
         >
-          Volver al recomendado
+          Restablecer
         </button>
       </div>
+      {resetting && (
+        <Confirm
+          title="¿Volver al diseño recomendado?"
+          text="Se pierden los cambios que hiciste a letra, tamaño, secciones y límites."
+          action="Usar el recomendado"
+          onConfirm={() => void save(resetPDFConfig())}
+          onClose={() => setResetting(false)}
+        />
+      )}
       <div className="form-grid">{SELECTS.slice(0, MAIN).map(select)}</div>
       <details className="more">
         <summary>Más opciones de diseño y contenido</summary>
@@ -258,7 +265,7 @@ function CvSettings() {
 const TABS = [
   { id: "cv", label: "Hoja de vida" },
   { id: "alerts", label: "Avisos" },
-  { id: "ai", label: "Inteligencia artificial" },
+  { id: "ai", label: "IA" },
   { id: "account", label: "Cuenta" },
 ] as const;
 

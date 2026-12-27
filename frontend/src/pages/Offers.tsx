@@ -32,19 +32,6 @@ export function Offers() {
     <Page
       title="Ofertas encontradas"
       subtitle={page ? plural(page.total, "oferta", "ofertas") : ""}
-      actions={
-        <select
-          className="select"
-          aria-label="Ordenar"
-          value={filters.sort}
-          onChange={(e) =>
-            setFilters({ sort: e.target.value as "match" | "recent" })
-          }
-        >
-          <option value="match">Mayor coincidencia</option>
-          <option value="recent">Más recientes</option>
-        </select>
-      }
     >
       <Tabs
         label="Qué ofertas ver"
@@ -87,6 +74,17 @@ export function Offers() {
             onBlur={() => setFilters({ q: text.trim() })}
           />
         </form>
+        <select
+          className="select sort-select"
+          aria-label="Ordenar"
+          value={filters.sort}
+          onChange={(e) =>
+            setFilters({ sort: e.target.value as "match" | "recent" })
+          }
+        >
+          <option value="match">Mayor coincidencia</option>
+          <option value="recent">Más recientes</option>
+        </select>
       </OfferFilterBar>
       <OfferList
         query={{ ...filters, view }}

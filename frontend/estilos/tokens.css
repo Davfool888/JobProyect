@@ -7,7 +7,7 @@
 
   --text: #172033;
   --text-muted: #56637a;
-  --text-faint: #7b879b;
+  --text-faint: #66728a;
 
   --primary: #1f6feb;
   --primary-dark: #1a5fd0;
@@ -23,7 +23,7 @@
   --neutral-soft: #e9eef4;
 
   --match-high: #1c8c54;
-  --match-mid: #c98500;
+  --match-mid: #b87400;
   --match-low: #8792a5;
 
   --radius-sm: 8px;
@@ -34,13 +34,17 @@
   --shadow: 0 1px 2px rgb(23 32 51 / 0.06);
   --shadow-lg: 0 16px 44px rgb(23 32 51 / 0.18);
 
-  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui,
-    -apple-system, Roboto, sans-serif;
-  --font-display: "Segoe UI Variable Display", "Inter", "Segoe UI", system-ui,
-    -apple-system, Roboto, sans-serif;
-  --font-size-base: 15px;
-  --font-size-sm: 13.5px;
-  --font-size-xs: 12.5px;
+  --font: "Figtree Variable", "Segoe UI", system-ui, -apple-system, Roboto,
+    sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable",
+    "Segoe UI", system-ui, sans-serif;
+
+  /* Fondo azul de Inicio y de la entrada, con texto blanco encima */
+  --hero: #1a55b8;
+  --hero-deep: #123f8f;
+  --font-size-base: 15.5px;
+  --font-size-sm: 14px;
+  --font-size-xs: 13px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -64,10 +68,13 @@
 
   --text: #e9eef7;
   --text-muted: #a3b1c6;
-  --text-faint: #8090a8;
+  --text-faint: #8a99b1;
 
-  --primary: #2f7bf0;
-  --primary-dark: #4a8ef5;
+  --hero: #183f8c;
+  --hero-deep: #102c66;
+
+  --primary: #2a6fe2;
+  --primary-dark: #3a7ce8;
   --primary-text: #82b3ff;
   --primary-soft: rgb(91 155 255 / 0.15);
 

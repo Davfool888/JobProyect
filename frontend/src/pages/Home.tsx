@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Check, Layers, Radar } from "lucide-react";
 import { ErrorState, LoadingState } from "../components/jobs/States";
 import { OfferRow } from "../components/offers/OfferRow";
-import { CountUp, Page } from "../components/ui";
+import { CountUp, Match, Page } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { useData } from "../hooks/useData";
 import { fetchSummary } from "../services/offers";
@@ -58,6 +58,7 @@ export function Home() {
       hint: "A la derecha te postulas, a la izquierda descartas.",
     },
   ];
+  const best = data.top[0];
   const setup = searches.data !== null && steps.some((s) => !s.done);
 
   return (
@@ -83,7 +84,7 @@ export function Home() {
       <section className="hero">
         {data.deck_total > 0 ? (
           <>
-            <div>
+            <div className="hero-text">
               <p className="hero-n">
                 <CountUp value={data.deck_total} />
               </p>
@@ -92,10 +93,28 @@ export function Home() {
                   ? "oferta del último mes por revisar"
                   : "ofertas del último mes por revisar"}
               </p>
+              <Link className="btn btn-hero" to="/descubrir?dias=30">
+                <Layers /> Empezar a deslizar
+              </Link>
             </div>
-            <Link className="btn btn-hero" to="/descubrir?dias=30">
-              <Layers /> Empezar a deslizar
-            </Link>
+            {best && (
+              <Link className="hero-deck" to={`/ofertas/${best.id}`}>
+                <span className="hero-card">
+                  <Match score={best.match_score} size={54} />
+                  <strong>{best.title}</strong>
+                  <small>
+                    {[best.company, best.location].filter(Boolean).join(" · ")}
+                  </small>
+                  <span className="skill-chips">
+                    {best.matched_skills.slice(0, 3).map((s) => (
+                      <span className="chip" key={s}>
+                        <Check size={11} /> {s}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              </Link>
+            )}
           </>
         ) : (
           <>
@@ -114,7 +133,10 @@ export function Home() {
       </section>
 
       <div className="stats">
-        <Link to="/postulaciones">
+        <Link
+          to="/postulaciones"
+          className={data.applications_to_send > 0 ? "todo" : undefined}
+        >
           <strong>
             <CountUp value={data.applications_to_send} />
           </strong>

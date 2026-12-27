@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import type { OfferFilters } from "../../hooks/useOfferFilters";
 import { useData } from "../../hooks/useData";
 import { sourceName } from "../../services/offers";
@@ -13,12 +14,32 @@ export function OfferFilterBar({
   filters: OfferFilters;
   onChange: (patch: Partial<OfferFilters>) => void;
   sources: string[];
+  /** Lo que siempre se ve. Con esto, en celular el resto se despliega. */
   children?: ReactNode;
 }) {
+  const [open, setOpen] = useState(!children);
+  const active = [
+    filters.source,
+    filters.search_id,
+    filters.min_match,
+    filters.max_age_days,
+  ].filter(Boolean).length;
   const searches = useData("searches", fetchSearchProfiles);
   return (
-    <div className="filters">
-      {children}
+    <div className={`filters${open ? " open" : ""}`}>
+      {children && (
+        <div className="filters-top">
+          {children}
+          <button
+            type="button"
+            className="btn btn-ghost filters-toggle"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+          >
+            <SlidersHorizontal /> Filtros{active > 0 && ` (${active})`}
+          </button>
+        </div>
+      )}
       <select
         className="select"
         aria-label="De qué búsqueda viene"

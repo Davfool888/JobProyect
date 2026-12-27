@@ -4,8 +4,11 @@ import { Search, Square } from "lucide-react";
 import { useData } from "../../hooks/useData";
 import { errorText } from "../../services/api";
 import { sourceName } from "../../services/offers";
-import { fetchCatalogs } from "../../services/profile";
-import { fetchSources } from "../../services/searchProfiles";
+import { fetchCatalogs, fetchProfile } from "../../services/profile";
+import {
+  fetchSearchProfiles,
+  fetchSources,
+} from "../../services/searchProfiles";
 import { searchLive, type LiveOffer } from "../../services/searchStream";
 import { COLOMBIAN_CITIES } from "../../utils/cities";
 import { TITLES } from "../../utils/titles";
@@ -26,8 +29,24 @@ export function LiveSearch() {
   const control = useRef<AbortController | null>(null);
   useEffect(() => () => control.current?.abort(), []);
 
-  const run = async () => {
-    if (q.trim().length < 2) return setError("Escribe el cargo que buscas.");
+  const searches = useData("searches", fetchSearchProfiles);
+  const profile = useData("profile-title", fetchProfile);
+  // Para no empezar en blanco: tu cargo y lo que ya buscas en automático.
+  const ideas = [
+    ...new Map(
+      [
+        profile.data?.title,
+        ...(profile.data?.target_roles ?? []),
+        ...(searches.data ?? []).map((s) => s.title),
+      ]
+        .filter((t): t is string => !!t)
+        .map((t) => [t.toLowerCase(), t] as const),
+    ).values(),
+  ].slice(0, 6);
+
+  const run = async (text = q) => {
+    const term = text.trim();
+    if (term.length < 2) return setError("Escribe el cargo que buscas.");
     const abort = new AbortController();
     control.current = abort;
     setOffers([]);
@@ -42,7 +61,7 @@ export function LiveSearch() {
       try {
         await searchLive(
           {
-            q: q.trim(),
+            q: term,
             source: portal,
             pages: "2",
             ...(city.trim() ? { location: city.trim() } : {}),
@@ -77,37 +96,46 @@ export function LiveSearch() {
           void run();
         }}
       >
-        <SuggestInput
-          value={q}
-          onChange={setQ}
-          options={
-            catalogs.data?.professional_titles.map((t) => t.label) ?? TITLES
-          }
-          title="Cargo o palabra clave"
-          placeholder="Cargo o palabra clave"
-        />
-        <SuggestInput
-          value={city}
-          onChange={setCity}
-          options={
-            catalogs.data?.cities.map((c) => c.label) ?? COLOMBIAN_CITIES
-          }
-          title="Ciudad"
-          placeholder="Todo el país"
-        />
-        <select
-          className="select"
-          aria-label="Portal"
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-        >
-          <option value="">Todos los portales</option>
-          {sources.data?.map((s) => (
-            <option key={s} value={s}>
-              {sourceName(s)}
-            </option>
-          ))}
-        </select>
+        <div className="field">
+          <span className="field-label">Cargo o palabra clave</span>
+          <SuggestInput
+            value={q}
+            onChange={setQ}
+            options={
+              catalogs.data?.professional_titles.map((t) => t.label) ?? TITLES
+            }
+            title="Cargo o palabra clave"
+            placeholder="Ej.: auxiliar contable"
+          />
+        </div>
+        <div className="field">
+          <span className="field-label">Ciudad</span>
+          <SuggestInput
+            value={city}
+            onChange={setCity}
+            options={
+              catalogs.data?.cities.map((c) => c.label) ?? COLOMBIAN_CITIES
+            }
+            title="Ciudad"
+            placeholder="Todo el país"
+          />
+        </div>
+        <div className="field">
+          <span className="field-label">Portal</span>
+          <select
+            className="select"
+            aria-label="Portal"
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          >
+            <option value="">Todos los portales</option>
+            {sources.data?.map((s) => (
+              <option key={s} value={s}>
+                {sourceName(s)}
+              </option>
+            ))}
+          </select>
+        </div>
         {state === "busy" ? (
           <button
             type="button"
@@ -122,6 +150,26 @@ export function LiveSearch() {
           </button>
         )}
       </form>
+      {state === "idle" && ideas.length > 0 && (
+        <div className="ideas">
+          <h2>Empieza con uno de estos</h2>
+          <div className="chips-row">
+            {ideas.map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                className="pick"
+                onClick={() => {
+                  setQ(idea);
+                  void run(idea);
+                }}
+              >
+                <Search size={14} /> {idea}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {error && <ErrorState message={error} />}
       {state !== "idle" && (
         <p className="live-count" role="status">

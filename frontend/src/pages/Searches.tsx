@@ -9,7 +9,7 @@ import {
 import { BlockFilters } from "../components/search/BlockFilters";
 import { LiveSearch } from "../components/search/LiveSearch";
 import { SearchForm } from "../components/search/SearchForm";
-import { Page, Switch, Tabs } from "../components/ui";
+import { Confirm, Page, Switch, Tabs } from "../components/ui";
 import { useAuth } from "../hooks/useAuth";
 import { useData } from "../hooks/useData";
 import { useToast } from "../hooks/useToast";
@@ -38,6 +38,7 @@ function SearchCard({
   const toast = useToast();
   const { user } = useAuth();
   const [running, setRunning] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const attempt = async (work: () => Promise<void>) => {
     try {
@@ -101,8 +102,9 @@ function SearchCard({
           : "Todavía no ha buscado."}
         {search.active &&
           search.next_run_at &&
-          ` Vuelve a buscar ${timeUntil(search.next_run_at)}.`}{" "}
-        {search.sources.map(sourceName).join(", ")}
+          ` ${search.last_run_at ? "Vuelve a buscar" : "Empieza"} ${timeUntil(search.next_run_at)}.`}
+        <br />
+        En {search.sources.map(sourceName).join(", ")}
       </p>
       {search.last_error && (
         <p className="step-error">
@@ -124,7 +126,7 @@ function SearchCard({
           className="btn btn-ghost btn-sm"
           to={`/ofertas?origen=${search.id}`}
         >
-          Ver lo encontrado
+          Ver ofertas
         </Link>
         <span className="spacer" />
         <button className="icon-btn" onClick={onEdit} aria-label={`Editar ${search.name}`}>
@@ -133,18 +135,21 @@ function SearchCard({
         <button
           className="icon-btn"
           aria-label={`Eliminar ${search.name}`}
-          onClick={() => {
-            if (
-              window.confirm(
-                `¿Eliminar la búsqueda “${search.name}”? Las ofertas encontradas se conservan.`,
-              )
-            )
-              void attempt(() => deleteSearchProfile(search.id));
-          }}
+          onClick={() => setDeleting(true)}
         >
           <Trash2 size={15} />
         </button>
       </div>
+      {deleting && (
+        <Confirm
+          danger
+          title={`¿Eliminar “${search.name}”?`}
+          text="Las ofertas que ya encontró se conservan."
+          action="Eliminar"
+          onConfirm={() => void attempt(() => deleteSearchProfile(search.id))}
+          onClose={() => setDeleting(false)}
+        />
+      )}
     </article>
   );
 }
