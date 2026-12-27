@@ -27,6 +27,7 @@ import {
   type Application,
   type Question,
 } from "../../services/applications";
+import { canFill, handOver } from "../../services/extension";
 import { sourceName } from "../../services/offers";
 import { shortDate } from "../../utils/format";
 import { PdfViewer } from "../PdfViewer";
@@ -227,7 +228,13 @@ export function ApplicationPanel({
   // Una vez más al abrir: así se sabe si la oferta ya cerró en el portal.
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 4000);
-    return () => window.clearTimeout(timer);
+    // Y al volver del portal, por si se envió o trajo preguntas nuevas.
+    const back = () => void refresh();
+    window.addEventListener("focus", back);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", back);
+    };
   }, []);
 
   // Al abrirla por primera vez se completa sola, sin tocar ningún botón.
@@ -270,8 +277,15 @@ export function ApplicationPanel({
               href={app.url}
               target="_blank"
               rel="noreferrer"
+              onClick={() => {
+                if (canFill(app.source))
+                  handOver(app).catch((error) =>
+                    toast(errorText(error), { tone: "error" }),
+                  );
+              }}
             >
-              <ExternalLink /> Abrir en {portal}
+              <ExternalLink /> {canFill(app.source) ? "Llenar" : "Abrir"} en{" "}
+              {portal}
             </a>
             <button
               className="btn btn-success"
@@ -468,8 +482,10 @@ export function ApplicationPanel({
           <h4>Enviar</h4>
           <p className="card-sub">
             El último clic es tuyo, con tu cuenta de {portal}: la app no guarda
-            tus contraseñas. Sube el PDF, pega tus respuestas y vuelve para
-            marcarla como enviada.
+            tus contraseñas.{" "}
+            {canFill(app.source)
+              ? "La extensión pone el PDF y las respuestas por ti."
+              : "Sube el PDF, pega tus respuestas y vuelve para marcarla como enviada."}
           </p>
           {app.contact_email && (
             <a

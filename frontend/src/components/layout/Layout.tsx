@@ -1,12 +1,19 @@
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../../hooks/useAuth";
+import { useToast } from "../../hooks/useToast";
+import { listenExtension } from "../../services/extension";
 import { ErrorState, LoadingState } from "../jobs/States";
 import { Sidebar } from "./Sidebar";
 
 export function Layout() {
   const { serverError, retry, user } = useAuth();
   const { pathname } = useLocation();
+  const toast = useToast();
+  useEffect(
+    () => listenExtension(() => toast("Quedó en tus postulaciones enviadas.")),
+    [toast],
+  );
   return (
     <div className="layout">
       <a className="skip-link" href="#contenido">

@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Job Agent: llenar postulaciones",
+  "short_name": "Job Agent",
+  "version": "1.0.0",
+  "description": "Llena en los portales lo que Job Agent ya preparó. Tú revisas y das el clic final.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://job-agent-puce-eight.vercel.app/*",
+        "http://localhost:5173/*"
+      ],
+      "js": ["app.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://co.computrabajo.com/*",
+        "https://candidato.co.computrabajo.com/*"
+      ],
+      "js": ["match.js", "panel.js", "computrabajo.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://*.elempleo.com/*", "https://*.magneto365.com/*"],
+      "js": ["match.js", "panel.js", "portal.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
