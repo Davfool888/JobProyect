@@ -132,7 +132,9 @@ def clean_text(text: str | None) -> str:
     out = re.sub(r"\s+\.(?!\.)", ".", out)
     # Falta espacio despues de puntuacion. URLs/emails/horas a salvo:
     # ':' no seguido de '/' ni parte de '10:30' (digito:digito).
-    out = re.sub(f"([,;])([{_LOWER}{_UPPER}0-9(])", r"\1 \2", out)
+    # "1,9" es una cifra decimal: no se separa.
+    out = re.sub(f"([,;])(?<!\\d,(?=\\d))([{_LOWER}{_UPPER}0-9(])",
+                 r"\1 \2", out)
     out = re.sub(f"(:)(?!/)([{_LOWER}{_UPPER}(])", r"\1 \2", out)
     # Fin de oracion pegado (decisiones.Analicé). Decimales (10.000) y
     # abreviaturas con mayuscula previa (EE.UU.) no se tocan: antes de

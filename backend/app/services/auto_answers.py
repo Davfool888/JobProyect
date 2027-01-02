@@ -24,13 +24,16 @@ def _plain(text) -> str:
     return " ".join(re.sub(r"[^a-z0-9+#]+", " ", value).split())
 
 
+_NO_JOBS = "Aún no tengo experiencia laboral"
+
+
 def _years_text(value) -> str:
     try:
         number = float(value)
     except (TypeError, ValueError):
         return ""
     if number <= 0:
-        return "Aún no tengo experiencia laboral"
+        return _NO_JOBS
     if number < 1:
         return f"{round(number * 12)} meses"
     shown = f"{number:g}".replace(".", ",")
@@ -167,9 +170,11 @@ def suggest(question: dict, flat: dict, rich: dict,
             saved: dict[str, str]) -> str:
     """La respuesta que se puede dar hoy, o "" si el perfil no la dice."""
     key = question.get("id") or ""
-    if saved.get(key):
-        return saved[key]
     known = facts(flat, rich)
+    # Se guardo cuando el perfil aun no tenia empleos.
+    old = saved.get(key) == _NO_JOBS and known.get(key)
+    if saved.get(key) and not old:
+        return saved[key]
     if known.get(key):
         return known[key]
     text = _plain(question.get("text"))
