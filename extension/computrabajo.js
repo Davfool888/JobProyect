@@ -121,6 +121,13 @@
 
   async function uploadStep() {
     const list = files();
+    // Sin la lista ni el campo de archivo no se anota nada: al volver a
+    // cargar, la hoja de vida de la persona parecería recién subida.
+    if (!list.length && !document.querySelector("[input-file]"))
+      return stuck(
+        "Esta página de Computrabajo no abrió bien. Espera un momento e inténtalo otra vez.",
+        [["Intentar otra vez", "main", () => location.reload()]],
+      );
     const { mine = [], pdf } = await store.get(["mine", "pdf"]);
     if (!ct.before) {
       // El principal de la persona, para devolverlo al final. Si es uno

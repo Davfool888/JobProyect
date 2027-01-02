@@ -20,7 +20,15 @@
       ""
     );
   };
-  const here = () => idOf(location.href);
+  // Sin sesión, LinkedIn manda a otra página y anota allí la oferta.
+  const onWall = () =>
+    /^\/(authwall|login|signup|uas\/login)/.test(location.pathname);
+  const here = () => {
+    if (!onWall()) return idOf(location.href);
+    const params = new URLSearchParams(location.search);
+    const back = params.get("sessionRedirect") ?? params.get("session_redirect");
+    return back ? idOf(new URL(back, location.origin).href) : "";
+  };
 
   let current = null;
   let submitted = false;
@@ -230,9 +238,9 @@
         buttons: [["Siguiente oferta", "good", next], END],
       });
     }
-    const dialog = form();
+    const dialog = onWall() ? null : form();
     if (dialog) return formStep(dialog);
-    if (document.querySelector('meta[name="pageKey"][content*="guest"]'))
+    if (onWall() || document.querySelector('meta[name="pageKey"][content*="guest"]'))
       return paint({
         title: current.title,
         lines: ["Primero inicia sesión en LinkedIn y vuelve a esta oferta."],

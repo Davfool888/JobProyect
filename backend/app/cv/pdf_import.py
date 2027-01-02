@@ -27,23 +27,34 @@ _SECTION_KINDS: list[tuple[str, tuple[str, ...]]] = [
     ("skills", ("competencias tecnicas", "habilidades tecnicas",
                 "conocimientos tecnicos", "technical skills", "tecnologias",
                 "herramientas", "competencias", "conocimientos")),
+    ("abilities", ("habilidades", "aptitudes", "skills", "fortalezas")),
+    ("areas", ("areas de competencia", "areas de conocimiento",
+               "areas de experiencia", "palabras clave", "keywords")),
     ("soft_skills", ("habilidades blandas", "soft skills",
                      "competencias blandas")),
     ("experience", ("experiencia profesional", "experiencia laboral",
                     "work experience", "professional experience",
                     "employment history", "experiencia")),
     ("projects", ("proyectos destacados", "proyectos personales",
-                  "proyectos academicos", "proyectos", "projects")),
+                  "proyectos academicos", "proyecto relevante",
+                  "proyectos relevantes", "proyecto destacado",
+                  "proyectos", "proyecto", "projects")),
     ("education", ("educacion", "formacion academica", "education",
                    "academic background", "estudios universitarios",
-                   "estudios superiores")),
+                   "estudios superiores", "estudios")),
     ("certifications", ("otros estudios", "cursos y certificaciones",
                         "certificaciones", "cursos", "courses",
                         "certificates", "capacitacion", "otros cursos",
-                        "formacion complementaria")),
+                        "formacion complementaria",
+                        "educacion complementaria",
+                        "cursos y diplomados")),
     ("languages", ("idiomas", "languages", "lenguas")),
     ("other_knowledge", ("otros conocimientos", "conocimientos adicionales",
                          "informacion adicional")),
+    # Se reconocen para que no se mezclen con la seccion anterior.
+    ("ignored", ("referencias", "referencias personales",
+                 "referencias laborales", "referencias profesionales",
+                 "references", "intereses", "hobbies")),
 ]
 
 # Titulo normalizado -> id de EDUCATION_LEVELS (catalogs).
@@ -138,7 +149,7 @@ def _classify_section(title: str) -> str | None:
     partir la seccion en dos. Y una linea con ':' + contenido
     ('Herramientas: Git, ...') es un item, nunca un encabezado.
     """
-    lowered = _norm(title)
+    lowered = _norm(title).rstrip(" :")  # "Educación:" tambien es titulo.
     if ":" in lowered:
         # 'Etiqueta: items' es un item, nunca un encabezado.
         return None
@@ -328,8 +339,10 @@ def _split_dated_entries(raw_lines: list[str]) -> list[dict]:
         pos = desc_end
         # Solo la descripcion se repara (titulo/empresa/ciudad son
         # nombres propios y fechas: tolerancia cero).
-        description = _repair_line(
-            " ".join(l for l in desc_lines if l).strip())
+        description = _repair_line(" ".join(
+            # "Enfoque: ..." es un rotulo: se separa de lo que sigue.
+            f"{l}." if ":" in l and len(l) <= 70 and l[-1] not in ".,;:"
+            else l for l in desc_lines if l).strip())
         entries.append({
             "title": title, "company": company, "city": city,
             "start_date": start, "end_date": end,
@@ -373,6 +386,9 @@ def _parse_certifications(raw_lines: list[str],
             institution = group.group(1).strip()
             group_desc_pending = True
             continue
+        if line.endswith(":"):
+            group_desc_pending = False
+            continue  # "Cursos relacionados con ...:" presenta la lista.
         lang = _catalogs.norm_language(line.split("–")[0].split("-")[0])
         level_match = _LEVEL_TOKEN.search(line)
         if lang and level_match and len(line) <= 120:
@@ -404,7 +420,10 @@ def _parse_certifications(raw_lines: list[str],
                           "expiry_date": None, "credential_id": "",
                           "credential_url": "", "description": ""})
             continue
-        if starts_course or (institution and not group_desc_pending
+        # El primer renglon bajo la institucion puede ser su parrafo.
+        paragraph = group_desc_pending and (
+            line.endswith(".") or len(line) > 100)
+        if starts_course or (institution and not paragraph
                              and len(line) <= 140):
             certs.append({"name": _repair_line(line),
                           "institution": institution,
@@ -596,7 +615,9 @@ def _parse_skills_block(raw_lines: list[str]) -> dict[str, list[str]]:
         cat, _, values = line.partition(":")
         items = [v.strip(" .") for v in re.split(r"[,;|/]", values)
                  if v.strip(" .")]
-        items = [v for v in items if len(v) <= 60]
+        items = [part.strip() for v in items
+                 for part in (v.split(" y ") if len(v) > 60 else [v])]
+        items = [v for v in items if 0 < len(v) <= 60]
         if not items:
             continue
         lowered = _norm(cat)
@@ -621,7 +642,9 @@ def _parse_skills_block(raw_lines: list[str]) -> dict[str, list[str]]:
         try:
             from app.analysis.skills_canonical import normalize_skill_list
 
-            groups[key] = normalize_skill_list(groups[key], limit=100)
+            groups[key] = [
+                v[0].upper() + v[1:] if v.islower() and len(v) > 4 else v
+                for v in normalize_skill_list(groups[key], limit=100)]
             continue
         except Exception:  # noqa: BLE001
             pass
@@ -630,6 +653,53 @@ def _parse_skills_block(raw_lines: list[str]) -> dict[str, list[str]]:
                 seen.append(item)
         groups[key] = seen
     return groups
+
+
+def _parse_abilities(raw_lines: list[str]) -> tuple[dict, list[str]]:
+    """'Habilidades' sirve para las tecnicas y para las blandas: decide
+    linea por linea. Una explicacion larga deja solo su rotulo."""
+    lines = _join_wrapped(raw_lines) if any(":" in l for l in raw_lines) \
+        else [_clean_line(l) for l in raw_lines if _clean_line(l)]
+    technical: list[str] = []
+    soft: list[str] = []
+    for line in lines:
+        label, colon, values = line.partition(":")
+        items = [v.strip(" .") for v in re.split(
+            r"[,;|•]", values if colon else line) if v.strip(" .")]
+        if colon and (not _extract_technologies(values)
+                      or any(len(v.split()) > 5 for v in items)):
+            soft.append(label.strip())
+        elif colon:
+            technical.append(line)
+        else:
+            for item in items:
+                if _extract_technologies(item):
+                    technical.append(f"Herramientas: {item}")
+                elif len(item) <= 60:
+                    soft.append(item)
+    return _parse_skills_block(technical), soft
+
+
+def _without_repeats(text: str) -> str:
+    """Quita las oraciones que el documento trae repetidas."""
+    sentences = re.split(r"(?<=\.)\s+(?=[A-ZÁÉÍÓÚÑ])", text)
+    return " ".join(dict.fromkeys(s.strip() for s in sentences if s.strip()))
+
+
+def _worked_years(entries: list[dict]) -> float | None:
+    """Años con empleo: suma los meses sin contar huecos ni dos veces."""
+    from datetime import date
+
+    today = date.today()
+    months: set[int] = set()
+    for entry in entries:
+        start = entry.get("start_date")
+        end = today.isoformat() if entry.get("is_current") \
+            else entry.get("end_date")
+        if start and end:
+            first, last = (int(d[:4]) * 12 + int(d[5:7]) for d in (start, end))
+            months.update(range(first, last + 1))
+    return round(len(months) / 12, 1) if months else None
 
 
 def extract_pdf_text(content: bytes) -> str:
@@ -656,6 +726,9 @@ def parse_pdf_profile(text: str) -> dict:
     warnings: list[str] = []
     if not text or not text.strip():
         raise ValueError("Documento vacio.")
+    from datetime import date as _date
+
+    today = _date.today().isoformat()
     lines = [l.rstrip() for l in text.splitlines()]
     header, sections = _split_sections(lines)
     personal_raw = _parse_header(header)
@@ -694,13 +767,28 @@ def parse_pdf_profile(text: str) -> dict:
             warnings.append(f"Seccion no reconocida (se omite): '{title}'.")
             continue
         if kind == "summary":
-            profile["professional_summary"] = _repair_line(" ".join(
-                _clean_line(l) for l in body if _clean_line(l))[:2000])
+            profile["professional_summary"] = _without_repeats(
+                _repair_line(" ".join(
+                    _clean_line(l) for l in body if _clean_line(l))))[:2000]
         elif kind == "skills":
             groups = _parse_skills_block(body)
             for key, items in groups.items():
                 profile["skills"][key].extend(
                     i for i in items if i not in profile["skills"][key])
+        elif kind == "abilities":
+            groups, soft = _parse_abilities(body)
+            for key, items in groups.items():
+                profile["skills"][key].extend(
+                    i for i in items if i not in profile["skills"][key])
+            profile["soft_skills"].extend(
+                s for s in soft if s not in profile["soft_skills"])
+        elif kind == "areas":
+            text_areas = " ".join(_clean_line(l) for l in body)
+            groups = _parse_skills_block([f"Herramientas: {text_areas}"])
+            known = {_norm(i) for items in profile["skills"].values()
+                     for i in items}
+            profile["skills"]["tools"].extend(
+                i for i in groups["tools"] if _norm(i) not in known)
         elif kind == "soft_skills":
             for line in _join_wrapped(body):
                 label = line.split(":")[0].strip().rstrip(".")
@@ -755,7 +843,7 @@ def parse_pdf_profile(text: str) -> dict:
                     "start_date": entry["start_date"],
                     "end_date": entry["end_date"],
                     "status": ("in_progress" if entry["is_current"]
-                               or (entry["end_date"] or "")[:4] >= "2026"
+                               or (entry["end_date"] or "") > today
                                else "finished"),
                     "description": entry["description"],
                 })
@@ -779,24 +867,13 @@ def parse_pdf_profile(text: str) -> dict:
     except Exception:  # noqa: BLE001
         profile["technical_skills"] = flat
 
-    starts = [e["start_date"] for e in profile["experience"]
-              if e.get("start_date")]
-    ends = [e["end_date"] for e in profile["experience"]
-            if e.get("end_date")]
-    if starts:
-        from datetime import date as _date
-
-        s_min = min(starts)
-        s_max = max(ends) if ends else s_min
-        try:
-            years = (int(s_max[:4]) - int(s_min[:4])
-                     + (int(s_max[5:7]) - int(s_min[5:7])) / 12)
-            profile["years_experience"] = round(max(years, 0), 1)
-            warnings.append(
-                f"years_experience={profile['years_experience']} calculado "
-                f"del rango {s_min[:7]}–{s_max[:7]}; ajustalo si no aplica.")
-        except (ValueError, IndexError):
-            pass
+    years = _worked_years(profile["experience"])
+    if years is not None:
+        profile["years_experience"] = years
+        shown = f"{years:g}".replace(".", ",")
+        warnings.append(
+            f"Calculamos {shown} años de experiencia con las fechas de tus "
+            "empleos. Ajústalo si no es así.")
 
     if not personal_raw["full_name"]:
         warnings.append("No se detecto el nombre en el encabezado.")

@@ -20,6 +20,7 @@ import logging
 import time
 
 from app.analysis.scorer import analyze_job
+from app.scraper.base import PortalBlocked
 from app.scraper.base import slugify_query
 from app.services import job_service as jobs
 
@@ -140,6 +141,10 @@ def enrich_and_analyze(
                     db, row.id, {"description": detail["description"]}
                 )
                 details_ok += 1
+        except PortalBlocked as error:
+            # Insistir con las demas solo alarga el bloqueo.
+            logger.warning("Detalles en pausa: %s", error)
+            break
         except Exception as error:  # noqa: BLE001
             logger.warning("Detalle fallo %s: %s", row.url, error)
         time.sleep(delay)

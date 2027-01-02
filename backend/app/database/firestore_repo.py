@@ -544,6 +544,16 @@ def get_base_doc(db) -> dict:
     return dict(data) if isinstance(data, dict) else {}
 
 
+_SKILL_GROUPS = ("programming", "data", "bi", "databases", "tools")
+# Clave del perfil -> campo en profiles/base.
+_RICH_FIELDS = {
+    "professional_summary": "summary",
+    **{key: key for key in (
+        "years_experience", "technical_skills", "soft_skills", "languages",
+        "experience", "education", "projects", "certifications")},
+}
+
+
 def get_profile_doc(db) -> dict:
     from app.services.job_service import DEFAULT_PROFILE
 
@@ -555,7 +565,9 @@ def get_profile_doc(db) -> dict:
                 "portfolio"):
         if personal.get(key) is not None:
             flat[key] = personal[key]
-    flat["skills"] = list(data.get("legacy_skills_flat") or [])
+    # Versiones viejas guardaron aqui los nombres de los grupos.
+    flat["skills"] = [s for s in data.get("legacy_skills_flat") or []
+                      if s not in _SKILL_GROUPS]
     flat["target_roles"] = list(data.get("target_roles") or [])
     for key in ("sectors", "modality", "preferred_location", "min_salary",
                 "experience_level"):
@@ -597,6 +609,14 @@ def save_profile_doc(db, data: dict, default_profile: dict) -> dict:
     allowed = {
         key: data.get(key, default_profile[key]) for key in default_profile
     }
+    # El documento se reemplaza entero: lo que no viene se conserva.
+    current = get_base_doc(db)
+    data = {**{key: current[field] for key, field in _RICH_FIELDS.items()
+               if field in current}, **data}
+    grouped = isinstance(data.get("skills"), dict)
+    groups = data["skills"] if grouped else current.get("skills") or {}
+    flat_skills = (current.get("legacy_skills_flat") if grouped
+                   else allowed.get("skills")) or []
     personal = {
         key: allowed.get(key, "")
         for key in ("full_name", "title", "location", "linkedin",
@@ -624,10 +644,12 @@ def save_profile_doc(db, data: dict, default_profile: dict) -> dict:
         "projects": _with_timestamps(rich.get("projects", [])),
         "certifications": _with_timestamps(rich.get("certifications", [])),
         "languages": rich.get("languages", []),
-        "skills": {"programming": [], "data": [], "bi": [],
-                   "databases": [], "tools": []},
+        "skills": {group: groups[group]
+                   if isinstance(groups.get(group), list) else []
+                   for group in _SKILL_GROUPS},
         "target_roles": list(allowed.get("target_roles") or []),
-        "legacy_skills_flat": list(allowed.get("skills") or []),
+        "legacy_skills_flat": [s for s in flat_skills
+                               if s not in _SKILL_GROUPS],
         "sectors": allowed.get("sectors") or [],
         "modality": allowed.get("modality") or "",
         "preferred_location": allowed.get("preferred_location") or "",
@@ -635,11 +657,6 @@ def save_profile_doc(db, data: dict, default_profile: dict) -> dict:
         "experience_level": allowed.get("experience_level") or "",
         "updated_at": utcnow_naive(),
     }
-    # Une grupos de skills legacy si vienen en data["skills"] dict.
-    if isinstance(data.get("skills"), dict):
-        for group, items in data["skills"].items():
-            if group in doc["skills"] and isinstance(items, list):
-                doc["skills"][group] = items
     _col(db, "profiles").document("base").set(doc)
     return get_profile_doc(db)
 

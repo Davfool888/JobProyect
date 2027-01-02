@@ -25,6 +25,7 @@ from bs4 import BeautifulSoup
 from app.config import LINKEDIN_BASE_URL
 from app.config import USER_AGENT
 from app.scraper.base import BaseScraper
+from app.scraper.base import PortalBlocked
 from app.scraper.base import clean_text
 from app.scraper.base import filter_by_location
 from app.scraper.base import parse_posted_datetime
@@ -204,6 +205,8 @@ class LinkedinScraper(BaseScraper):
             )
             try:
                 return parse_linkedin_detail(self._get(api_url))
+            except PortalBlocked:
+                raise  # Pedir otra pagina solo alarga el bloqueo.
             except Exception as error:  # noqa: BLE001
                 logger.warning(
                     "Fallo API de detalle LinkedIn, intento pagina: %s", error

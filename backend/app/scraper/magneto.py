@@ -24,6 +24,7 @@ import logging
 import re
 import time
 from collections.abc import Callable
+from html import unescape
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
@@ -33,6 +34,7 @@ import requests
 from app.config import MAGNETO_BASE_URL
 from app.config import USER_AGENT
 from app.scraper.base import BaseScraper
+from app.scraper.base import PortalBlocked
 from app.scraper.base import clean_text
 from app.scraper.base import filter_by_location
 from app.scraper.base import parse_posted_datetime
@@ -172,7 +174,9 @@ def parse_magneto_detail(html: str, url: str = "") -> dict:
             text = _json.loads(f'"{raw}"')
         except ValueError:
             continue
-        text = clean_text(text)
+        # Viene con HTML escapado, a veces dos veces ("&amp;nbsp;").
+        text = BeautifulSoup(unescape(unescape(text)), "html.parser")
+        text = clean_text(text.get_text(" ", strip=True))
         if any(mark in text for mark in junk_markers):
             continue
         if len(text) > len(best):
@@ -246,7 +250,8 @@ class MagnetoScraper(BaseScraper):
     ) -> tuple[str, str]:
         """Devuelve (html, url_usada) del primer listado que resuelva
         (200 con ofertas): el de la ciudad, si se pide, y luego las
-        categorias nacionales. Lanza RuntimeError si ninguno resuelve."""
+        categorias nacionales. ("", "") si Magneto responde que no hay
+        ofertas; lanza RuntimeError si no se pudo consultar."""
         base = f"{self.base_url}/co/trabajos"
         urls = [
             f"{base}/ofertas-empleo-de-{slug}"
@@ -257,19 +262,28 @@ class MagnetoScraper(BaseScraper):
             urls.insert(0, f"{base}/buscar/{slugify_query(query)}-en-{city}")
 
         reason = ""
+        empty = False
         for url in urls:
             try:
                 response = self.session.get(url, timeout=25)
                 if response.status_code == 200 and "mg_job_card" in response.text:
                     logger.info("Magneto resolvio %s", url)
                     return response.text, url
+                if response.status_code in (403, 429):
+                    raise PortalBlocked(
+                        "magneto limitó las consultas por ahora (HTTP "
+                        f"{response.status_code}). Inténtalo de nuevo en "
+                        "unos minutos.")
+                empty = empty or response.status_code == 200
                 reason = f"HTTP {response.status_code}"
             except requests.RequestException as error:
                 reason = type(error).__name__
             logger.info("Magneto no resolvio %s (%s)", url, reason)
             time.sleep(self.delay)
+        if empty:
+            return "", ""
         raise RuntimeError(
-            f"Magneto no tiene ofertas para la busqueda '{query}' ({reason})"
+            f"No se pudo consultar magneto para '{query}' ({reason})"
         )
 
     @staticmethod
@@ -303,6 +317,8 @@ class MagnetoScraper(BaseScraper):
         # Pagina 1 resuelve el listado (ciudad o categoria, con
         # fallback de slugs); paginas 2+ reutilizan la URL resuelta.
         html, listing_url = self._resolve_listing(query, location)
+        if not listing_url:
+            return []
         pages_html = {1: html}
 
         for page in range(1, max_pages + 1):

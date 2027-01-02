@@ -303,8 +303,8 @@ def _projects_block(content: dict, fmt: str = "MMM YYYY") -> str:
 
         name = proj.get("name") or proj.get("title") or ""
         dates = _dates(proj, fmt)
-        links = " · ".join(_display_url(p) for p in
-                           [proj.get("url"), proj.get("repo")] if str(p).strip())
+        shown = [_display_url(proj.get(key)) for key in ("url", "repo")]
+        links = " · ".join(link for link in shown if link)
         techs = list(proj.get("technologies") or proj.get("technical_skills") or [])
 
         blocks.append(

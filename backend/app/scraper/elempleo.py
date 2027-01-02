@@ -27,6 +27,7 @@ from bs4 import BeautifulSoup
 from app.config import ELEMPLEO_BASE_URL
 from app.config import USER_AGENT
 from app.scraper.base import BaseScraper
+from app.scraper.base import PageNotFound
 from app.scraper.base import clean_text
 from app.scraper.base import filter_by_location
 from app.scraper.base import parse_posted_datetime
@@ -238,6 +239,10 @@ class ElEmpleoScraper(BaseScraper):
                 logger.info("Consultando %s", url)
                 try:
                     html = self._get(url)
+                except PageNotFound:
+                    # Asi responde cuando no hay ofertas de esa busqueda.
+                    time.sleep(self.delay)
+                    break
                 except RuntimeError as error:
                     if not listing_city:
                         raise

@@ -284,6 +284,15 @@ def parse_posted_datetime(raw: str | None,
     return None
 
 
+class PortalBlocked(RuntimeError):
+    """El portal limito o bloqueo las consultas (403/429): hay que
+    dejarlo descansar, no insistir."""
+
+
+class PageNotFound(RuntimeError):
+    """La pagina no existe (404): oferta retirada o listado vacio."""
+
+
 class BaseScraper:
     source: str = "unknown"
 
@@ -311,17 +320,21 @@ class BaseScraper:
 
     def _get(self, url: str) -> str:
         last_error: Exception | None = None
+        blocked = 0
         for attempt in range(1, self.max_retries + 1):
             try:
                 response = self.session.get(url, timeout=25)
                 if response.status_code == 404:
                     # Permanente (oferta eliminada/expirada): sin reintentos.
-                    raise RuntimeError(
+                    raise PageNotFound(
                         f"{self.source}: la URL ya no existe (404, "
                         "probablemente expiró): "
                         f"{url[:120]}"
                     )
                 if response.status_code in (403, 429):
+                    blocked = response.status_code
+                    if attempt == self.max_retries:
+                        break  # Ya no hay otro intento que esperar.
                     wait = self.delay * attempt * 2
                     logger.warning(
                         "%s devolvio %s, reintento %s/%s en %ss: %s",
@@ -353,6 +366,11 @@ class BaseScraper:
                     error,
                 )
                 time.sleep(self.delay * attempt)
+        if blocked:
+            raise PortalBlocked(
+                f"{self.source} limitó las consultas por ahora "
+                f"(HTTP {blocked}). Inténtalo de nuevo en unos minutos."
+            )
         raise RuntimeError(
             f"No se pudo consultar {self.source} tras "
             f"{self.max_retries} intentos: {last_error}"

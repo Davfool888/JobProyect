@@ -25,6 +25,7 @@ from bs4 import BeautifulSoup
 from app.config import INDEED_BASE_URL
 from app.config import USER_AGENT
 from app.scraper.base import BaseScraper
+from app.scraper.base import PortalBlocked
 from app.scraper.base import clean_text
 from app.scraper.base import filter_by_location
 from app.scraper.base import parse_posted_datetime
@@ -259,11 +260,13 @@ class IndeedScraper(BaseScraper):
                     error,
                 )
                 time.sleep(self.delay * attempt)
-        raise RuntimeError(
-            "Indeed bloqueo la consulta (Cloudflare/captcha). "
-            f"Bloqueos: {'; '.join(blocks) or 'desconocido'}. "
-            "Reintenta mas tarde o con mayor intervalo."
-        )
+        reason = "; ".join(blocks) or "sin respuesta"
+        if "HTTP" in reason:
+            raise PortalBlocked(
+                "Indeed no permite consultas automáticas en este momento "
+                f"({reason}). Las demás páginas siguen funcionando."
+            )
+        raise RuntimeError(f"No se pudo consultar Indeed: {reason}")
 
     def get_job_detail(self, url: str) -> dict:
         self._warmup()

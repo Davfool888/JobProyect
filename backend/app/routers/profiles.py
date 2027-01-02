@@ -211,11 +211,18 @@ async def import_pdf_profile(
         from app.services.job_service import save_rich_profile
         from app.services.job_service import save_rich_profile_for
 
+        from app.profile.merge import merge_import
+        from app.services.job_service import get_rich_profile_for
+
         uid, email = _profile_identity(request)
+        # Lo que el PDF no trae se conserva: una hoja de vida corta no
+        # borra proyectos ni cursos que ya estaban.
+        data = merge_import(
+            get_rich_profile_for(db, uid, email) or {}, result["profile"])
         if uid and not is_admin_email(email):
-            saved = save_rich_profile_for(db, uid, email, result["profile"])
+            saved = save_rich_profile_for(db, uid, email, data)
         else:
-            saved = save_rich_profile(result["profile"], db=db)
+            saved = save_rich_profile(data, db=db)
         response["applied"] = True
         if isinstance(saved, dict):
             response["warnings"] = saved.get("warnings",

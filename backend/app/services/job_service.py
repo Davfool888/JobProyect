@@ -973,6 +973,13 @@ def save_rich_profile(data: dict, db: Session = None) -> dict:
     BASE_CV_PATH.write_text(
         _json.dumps(normalized, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    row = db.query(Profile).filter(Profile.id == 1).first() if db else None
+    if row:
+        flat, changed = _flat_with_personal(
+            json.loads(row.data or "{}"), normalized.get("personal") or {})
+        if changed:
+            row.data = json.dumps(flat, ensure_ascii=False)
+            db.commit()
     warnings = validate_profile(normalized) + schema_warnings
     return {"profile": normalized, "warnings": warnings}
 
@@ -986,7 +993,11 @@ def save_profile(db: Session, data: dict) -> dict:
     if is_firestore(db):
         from app.database import firestore_repo as fs
 
-        merged = fs.save_profile_doc(db, normalized, DEFAULT_PROFILE)
+        # Solo los datos sencillos: el detalle guardado no se toca.
+        simple = {k: normalized[k] for k in DEFAULT_PROFILE if k in normalized}
+        simple["personal"], _ = _personal_with_flat(
+            fs.get_base_doc(db).get("personal"), simple)
+        merged = fs.save_profile_doc(db, simple, DEFAULT_PROFILE)
         _merge_rich_profile(merged, db)
         return merged
     row = db.query(Profile).filter(Profile.id == 1).first()
@@ -997,7 +1008,25 @@ def save_profile(db: Session, data: dict) -> dict:
     row.data = json.dumps(allowed, ensure_ascii=False)
     db.add(row)
     db.commit()
+    _sync_flat_to_base_cv(allowed)
     return get_profile(db)
+
+
+def _sync_flat_to_base_cv(flat: dict) -> None:
+    """Nombre, cargo y contacto quedan iguales en base_cv.json."""
+    from app.agents.cv_agent import CVAgent
+    from app.config import BASE_CV_PATH
+    from app.profile import schema as profile_schema
+
+    current = CVAgent().base_profile() or {}
+    personal, changed = _personal_with_flat(current.get("personal"), flat)
+    if not current or not changed:
+        return
+    normalized, _ = profile_schema.normalize_rich_profile(
+        {**current, "personal": personal})
+    BASE_CV_PATH.write_text(
+        json.dumps(normalized, ensure_ascii=False, indent=2),
+        encoding="utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -1119,12 +1148,9 @@ _SYNC_FIELDS = (
 )
 
 
-def _sync_flat_to_rich_personal(db, store_uid: str, flat: dict) -> None:
-    """Tab simple -> estructurado (personal)."""
-    from app.profile import schema as profile_schema
-
-    current = _stored_user_rich(db, store_uid)
-    personal = dict(current.get("personal") or {})
+def _personal_with_flat(personal: dict | None, flat: dict) -> tuple[dict, bool]:
+    """(personal con los datos sencillos no vacios, si algo cambio)."""
+    personal = dict(personal or {})
     changed = False
     for key in _SYNC_FIELDS:
         if key == "full_name":
@@ -1140,7 +1166,19 @@ def _sync_flat_to_rich_personal(db, store_uid: str, flat: dict) -> None:
         value = str(flat.get(key) or "").strip()
         if value and value != str(personal.get(key) or "").strip():
             personal[key] = value
+            if key == "title":
+                # El catalogo se vuelve a deducir del cargo nuevo.
+                personal["title_id"] = personal["title_label"] = ""
             changed = True
+    return personal, changed
+
+
+def _sync_flat_to_rich_personal(db, store_uid: str, flat: dict) -> None:
+    """Tab simple -> estructurado (personal)."""
+    from app.profile import schema as profile_schema
+
+    current = _stored_user_rich(db, store_uid)
+    personal, changed = _personal_with_flat(current.get("personal"), flat)
     if not changed:
         return
     merged = dict(current)
@@ -1149,13 +1187,8 @@ def _sync_flat_to_rich_personal(db, store_uid: str, flat: dict) -> None:
     _store_user_rich(db, store_uid, normalized)
 
 
-def _sync_rich_personal_to_flat(
-    db, store_uid: str, personal: dict
-) -> None:
-    """Estructurado (personal) -> tab simple (plano)."""
-    from app.profile import schema as profile_schema
-
-    stored = _stored_user_flat(db, store_uid)
+def _flat_with_personal(stored: dict, personal: dict) -> tuple[dict, bool]:
+    """(plano con los datos personales no vacios, si algo cambio)."""
     allowed = dict(stored)
     changed = False
     mapping = {
@@ -1176,6 +1209,17 @@ def _sync_rich_personal_to_flat(
         if value and value != str(allowed.get(fkey) or "").strip():
             allowed[fkey] = value
             changed = True
+    return allowed, changed
+
+
+def _sync_rich_personal_to_flat(
+    db, store_uid: str, personal: dict
+) -> None:
+    """Estructurado (personal) -> tab simple (plano)."""
+    from app.profile import schema as profile_schema
+
+    allowed, changed = _flat_with_personal(
+        _stored_user_flat(db, store_uid), personal)
     if not changed:
         return
     normalized, _ = profile_schema.normalize_flat_profile(allowed)

@@ -2,11 +2,15 @@
 // la persona, y el botón de enviar solo se resalta.
 (() => {
   const SEND =
-    /^(postular(me|se)?|aplicar( a (la|esta) oferta)?|aplicar ahora|enviar.*|inscribirme|finalizar)$/;
+    /^(postular(me|se)?( a (la |esta )?oferta)?|aplicar( a (la|esta) oferta)?|aplicar ahora|enviar.*|inscribirme|finalizar)$/;
   const SKIP =
     /buscar|correo|e ?mail|contrasena|clave|celular|telefono|documento|cedula/;
 
   const FIELD = "input, select, textarea";
+
+  // El número con el que elempleo nombra la oferta, al final de su dirección.
+  const idOf = (url) =>
+    url.split(/[?#]/)[0].match(/\/ofertas-trabajo\/.*-(\d+)\/?$/)?.[1] ?? "";
 
   let current = null;
   const filled = new Set();
@@ -130,17 +134,23 @@
   }
 
   function paint(missing) {
+    const next = () => {
+      const { job_id } = current;
+      pause();
+      waitingAfter = job_id;
+      void askNext(job_id, "elempleo", () => void leave());
+    };
     const buttons = [
       [
         "Ya la envié",
         "good",
         async () => {
           await reportSent(current.job_id);
-          await chrome.storage.local.remove(["current", "pdf", "ask"]);
-          stop();
+          next();
         },
       ],
-      ["Cerrar", "quiet", stop],
+      ["Saltar esta oferta", "quiet", next],
+      ["Terminar", "quiet", () => void leave()],
     ];
     if (document.querySelector("input[type=file]"))
       buttons.unshift(["Adjuntar mi PDF", "main", () => void attachPdf(say)]);
@@ -149,7 +159,7 @@
       lines: [
         filled.size
           ? `Llenamos ${filled.size} ${filled.size === 1 ? "respuesta" : "respuestas"} con lo que preparaste.`
-          : "Tus respuestas están listas. Se llenan cuando el portal muestre sus preguntas.",
+          : "Si el portal hace preguntas, las llenamos con lo que preparaste.",
       ],
       todo: missing,
       warn: "Revisa todo y da tú el clic en el botón resaltado. En algunas ofertas ese clic envía de inmediato.",
@@ -189,12 +199,20 @@
     timer = setTimeout(run, 500);
   });
 
-  function stop() {
+  let waitingAfter = ""; // Oferta tras la que se pidió la siguiente.
+
+  function pause() {
     current = null;
     watcher.disconnect();
     clearTimeout(timer);
-    closePanel();
     last = "";
+  }
+
+  async function leave() {
+    pause();
+    waitingAfter = "";
+    closePanel();
+    await forget();
   }
 
   const site = (host) => host.split(".").slice(-2).join(".");
@@ -202,6 +220,9 @@
   function use(next) {
     if (!next || Date.now() - next.at > VALID_FOR) return;
     if (site(new URL(next.url).hostname) !== site(location.hostname)) return;
+    // La página de otra oferta no se llena con las respuestas de esta.
+    const here = idOf(location.href);
+    if (here && here !== idOf(next.url)) return;
     if (!current)
       watcher.observe(document.body, { childList: true, subtree: true });
     current = next;
@@ -209,13 +230,17 @@
   }
 
   chrome.storage.onChanged.addListener((changes) => {
-    // Llegaron respuestas nuevas para la misma postulación.
     const next = changes.current?.newValue;
-    if (current && next?.job_id === current.job_id) use(next);
+    if (waitingAfter)
+      return onNextReply(changes, waitingAfter, "elempleo", () => void leave());
+    // Llegaron respuestas nuevas para la misma postulación, o esta página
+    // cargó antes de que la app terminara de entregarla.
+    if (current ? next?.job_id === current.job_id : next && idOf(location.href))
+      use(next);
   });
   void chrome.storage.local.get("current").then(({ current: saved }) => {
     if (saved && Date.now() - saved.at > VALID_FOR)
-      void chrome.storage.local.remove(["current", "pdf", "ask"]);
+      void forget();
     else use(saved);
   });
 })();

@@ -25,6 +25,8 @@ import time
 FAILURE_THRESHOLD = 5
 WINDOW_SECONDS = 300.0
 OPEN_SECONDS = 60.0
+# Un portal que limita o bloquea descansa mas, y desde el primer aviso.
+BLOCKED_SECONDS = 600.0
 
 
 class CircuitOpen(Exception):
@@ -57,9 +59,11 @@ def circuit_check(source: str) -> None:
     with _lock:
         until = _opened_until.get(key, 0.0)
         if _now() < until:
+            minutes = max(1, round((until - _now()) / 60))
             raise CircuitOpen(
-                f"fuente {key} en enfriamiento "
-                f"({int(until - _now())}s restantes)"
+                f"{key} no está respondiendo y lo dejamos descansar. "
+                f"Inténtalo en {minutes} "
+                f"{'minuto' if minutes == 1 else 'minutos'}."
             )
 
 
@@ -81,6 +85,12 @@ def circuit_failure(source: str) -> None:
             _opened_until[key] = now + OPEN_SECONDS
 
 
+def circuit_blocked(source: str) -> None:
+    """El portal pidio parar: no se le consulta mas por un rato."""
+    with _lock:
+        _opened_until[str(source)] = _now() + BLOCKED_SECONDS
+
+
 def resolve_scraper(source: str):
     """Igual que registry.get_scraper (ValueError si fuente mala).
 
@@ -98,6 +108,8 @@ def scrape_with(scraper, source_key: str, q: str, max_pages: int = 1,
     """scraper.search con breaker. ValueError (input) no cuenta como
     fallo; Exception (red/sitio) si. Propaga sin traducir: cada
     llamador conserva su mapeo a 400/502 o su registro de errores."""
+    from app.scraper.base import PortalBlocked
+
     circuit_check(source_key)
     kwargs: dict = {"max_pages": max_pages,
                     "include_details": include_details}
@@ -108,6 +120,9 @@ def scrape_with(scraper, source_key: str, q: str, max_pages: int = 1,
     try:
         found = scraper.search(q, **kwargs)
     except ValueError:
+        raise
+    except PortalBlocked:
+        circuit_blocked(source_key)
         raise
     except Exception:
         circuit_failure(source_key)

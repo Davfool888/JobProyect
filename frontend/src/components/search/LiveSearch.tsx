@@ -79,7 +79,8 @@ export function LiveSearch() {
       } catch (e) {
         if (abort.signal.aborted) break;
         failed.push(sourceName(portal));
-        if (portals.length === 1) setError(errorText(e));
+        if (portals.length === 1)
+          setError(errorText(e).replace(portal, sourceName(portal)));
       }
     }
     if (failed.length && portals.length > 1)

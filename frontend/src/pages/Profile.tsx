@@ -227,7 +227,8 @@ function ImportCv({ onApplied }: { onApplied: () => Promise<void> }) {
       <div>
         <h2 className="card-title">Llénalo desde tu hoja de vida</h2>
         <p className="card-sub">
-          Sube tu PDF y revisa lo que leímos antes de aplicarlo.
+          Sube tu PDF y revisa lo que leímos antes de aplicarlo. Lo que tu PDF
+          no traiga se queda como está.
         </p>
       </div>
       <label className={`btn btn-ghost${busy ? " disabled" : ""}`}>
